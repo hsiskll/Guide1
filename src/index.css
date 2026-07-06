@@ -1,0 +1,107 @@
+@import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,300;0,400;0,600;0,700;1,400;1,600&family=Inter:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+@import "tailwindcss";
+
+:root {
+  --font-universal: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  --font-sans: var(--font-universal);
+  --font-serif: var(--font-universal);
+  --font-mono: var(--font-universal);
+
+  --color-brand-navy: #0C1E36;
+  --color-brand-cream: #FDFBF7;
+  --color-brand-gold: var(--gd);
+  --color-brand-slate: #4B5E75;
+  --color-brand-teal: #14B8A6;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--t1);
+  transition: background-color 0.2s ease, color 0.2s ease;
+  margin: 0;
+  padding: 0;
+}
+
+/* Custom scrollbars utilizing theme variables */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--bd);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gd);
+}
+
+/* Pulsing thinking dots */
+@keyframes pulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+.animate-pulse-dot {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Rounded and smooth styles */
+.rounded-btn {
+  border-radius: 12px;
+}
+
+.rounded-card {
+  border-radius: 16px;
+}
+
+.rounded-panel {
+  border-radius: 20px;
+}
+
+/* Custom selection styling */
+::selection {
+  background: var(--gg);
+  color: var(--gd);
+}
+
+/* Ensure the adjustable font sizes work perfectly across all sections, overriding fixed classes if inside the container */
+.font-size-adjustable-container p,
+.font-size-adjustable-container li {
+  font-size: 1em;
+}
+
+.font-size-adjustable-container h1 { font-size: 1.875em !important; }
+.font-size-adjustable-container h2 { font-size: 1.5em !important; }
+.font-size-adjustable-container h3 { font-size: 1.25em !important; }
+.font-size-adjustable-container h4 { font-size: 1.125em !important; }
+.font-size-adjustable-container h5 { font-size: 1em !important; }
+.font-size-adjustable-container h6 { font-size: 0.875em !important; }
+
+.font-size-adjustable-container .text-[9px] { font-size: 0.5625em !important; }
+.font-size-adjustable-container .text-[10px] { font-size: 0.625em !important; }
+.font-size-adjustable-container .text-[11px] { font-size: 0.6875em !important; }
+.font-size-adjustable-container .text-xs { font-size: 0.75em !important; }
+.font-size-adjustable-container .text-sm { font-size: 0.875em !important; }
+.font-size-adjustable-container .text-base { font-size: 1em !important; }
+.font-size-adjustable-container .text-lg { font-size: 1.125em !important; }
+.font-size-adjustable-container .text-xl { font-size: 1.25em !important; }
+.font-size-adjustable-container .text-2xl { font-size: 1.5em !important; }
+.font-size-adjustable-container .text-3xl { font-size: 1.875em !important; }
+.font-size-adjustable-container .text-4xl { font-size: 2.25em !important; }
+
+/* Flashcard Y-axis rotation and legible text restoration */
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+.rotate-y-180 > * {
+  transform: rotateY(180deg);
+}
+
