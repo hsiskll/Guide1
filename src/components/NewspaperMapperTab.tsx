@@ -23,6 +23,37 @@ export default function NewspaperMapperTab() {
     maxAskArticles: 20
   });
   const [geminiKey, setGeminiKey] = useState<string>('');
+
+  // Custom Iframe-Safe Confirmation Modal State
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    inputRequiredValue?: string;
+    inputPlaceholder?: string;
+    inputValue?: string;
+  } | null>(null);
+
+  const triggerConfirm = (
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    options?: { inputRequiredValue?: string; inputPlaceholder?: string }
+  ) => {
+    setConfirmDialog({
+      isOpen: true,
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setConfirmDialog(null);
+      },
+      inputRequiredValue: options?.inputRequiredValue,
+      inputPlaceholder: options?.inputPlaceholder,
+      inputValue: ''
+    });
+  };
   
   // Navigation
   const [activeSubTab, setActiveSubTab] = useState<string>('today');
@@ -30,6 +61,7 @@ export default function NewspaperMapperTab() {
   const [selectedArticleCode, setSelectedArticleCode] = useState<string | null>(null);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedSummaryId, setSelectedSummaryId] = useState<string | null>(null);
+  const [selectedDateForArticles, setSelectedDateForArticles] = useState<string | null>(null);
   const [navHistory, setNavHistory] = useState<{ tab: string; articleCode: string | null; topicId: string | null; summaryId: string | null }[]>([]);
   
   // Search & Filtering
@@ -103,6 +135,22 @@ export default function NewspaperMapperTab() {
   const saveArticles = (newArticles: Article[]) => {
     setArticles(newArticles);
     localStorage.setItem('cseguide_nm_articles', JSON.stringify(newArticles));
+  };
+
+  const handleDeleteNewspaper = (dateStr: string) => {
+    const dayArticles = articles.filter(a => a.date === dateStr);
+    const paperName = dayArticles[0]?.newspaper || 'Newspaper';
+    triggerConfirm(
+      'Delete Entire Newspaper Edition',
+      `Are you sure you want to delete the entire ${paperName} edition for ${dateStr}? This will permanently delete all ${dayArticles.length} articles under this date.`,
+      () => {
+        const updated = articles.filter(a => a.date !== dateStr);
+        saveArticles(updated);
+        if (selectedDateForArticles === dateStr) {
+          setSelectedDateForArticles(null);
+        }
+      }
+    );
   };
 
   const handleUpdateArticleFields = (code: string, fields: Partial<Article>) => {
@@ -322,11 +370,15 @@ export default function NewspaperMapperTab() {
     };
 
     const handleDeleteArticle = () => {
-      if (window.confirm(`Are you sure you want to delete article ${article.code}? This cannot be undone.`)) {
-        const updated = articles.filter(a => a.code !== article.code);
-        saveArticles(updated);
-        handleGoBack();
-      }
+      triggerConfirm(
+        'Delete Article',
+        `Are you sure you want to delete article ${article.code}? This cannot be undone.`,
+        () => {
+          const updated = articles.filter(a => a.code !== article.code);
+          saveArticles(updated);
+          handleGoBack();
+        }
+      );
     };
 
     const handleUpdateRevStatus = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -1054,6 +1106,15 @@ The global climate framework centres on the UNFCCC (1992) and the Paris Agreemen
           }
         }
 
+        // Align paperDate to importDate if they correspond to the same year to keep them in the same edition
+        if (paperDate && importDate) {
+          const parsedYear = paperDate.split('-')[0];
+          const importYear = importDate.split('-')[0];
+          if (parsedYear && importYear && parsedYear === importYear) {
+            paperDate = importDate;
+          }
+        }
+
         if (parsedArticles.length === 0) {
           throw new Error('No articles found in JSON array or objects.');
         }
@@ -1306,17 +1367,144 @@ The global climate framework centres on the UNFCCC (1992) and the Paris Agreemen
   };
 
   // 3. TODAY VIEW
+  // 3. TODAY VIEW
   const renderTodayView = () => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    // Find articles from today, or if empty, the most recent date available
-    let displayedDate = todayStr;
-    let todayArticles = articles.filter(a => a.date === todayStr);
+    // Group articles by date
+    const uniqueDates = (Array.from(new Set(articles.map(a => a.date))) as string[]).sort((a, b) => b.localeCompare(a));
 
-    if (todayArticles.length === 0 && articles.length > 0) {
-      const dates = articles.map(a => a.date).sort((a, b) => b.localeCompare(a));
-      displayedDate = dates[0];
-      todayArticles = articles.filter(a => a.date === displayedDate);
+    if (selectedDateForArticles === null) {
+      // Home screen: list of editions stacked chronologically
+      return (
+        <div className="space-y-6">
+          <div className="flex justify-between items-center flex-wrap gap-4 border-b border-[var(--bd)]/30 pb-3 text-left">
+            <div>
+              <h2 className="text-lg font-serif font-bold text-[var(--t1)] flex items-center gap-2">
+                📰 Daily Newspaper Archive
+              </h2>
+              <p className="text-xs text-[var(--t3)] font-sans">
+                Access your syllabus-tagged editorial sheets chronologically by date
+              </p>
+            </div>
+            <button 
+              onClick={() => navigateTo('import')}
+              className="px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] rounded-xl text-xs font-bold font-sans hover:bg-[var(--gd2)] transition duration-150 shrink-0"
+            >
+              📥 Import New Edition
+            </button>
+          </div>
+
+          {uniqueDates.length === 0 ? (
+            <div className="text-center py-20 space-y-4 max-w-sm mx-auto font-sans">
+              <Newspaper className="w-16 h-16 text-[var(--gd)] mx-auto opacity-35 animate-pulse" />
+              <h3 className="text-base font-bold text-[var(--t1)]">Your Study Shelf is Empty</h3>
+              <p className="text-xs text-[var(--t3)]">
+                No newspapers have been uploaded yet. Import daily analyses to build your personalized syllabus-tagged study vault.
+              </p>
+              <button 
+                onClick={() => navigateTo('import')}
+                className="px-4 py-2 bg-[var(--ra)] border border-[var(--bd)] text-xs font-bold text-[var(--gd)] rounded-xl hover:bg-[var(--ra)]/80 transition"
+              >
+                Go to Import Center
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {uniqueDates.map(dateStr => {
+                const dayArticles = articles.filter(a => a.date === dateStr);
+                const readArticles = dayArticles.filter(a => a.revision_status === 'done' || a.revision_status === 'read').length;
+                const progressPercent = Math.round((readArticles / dayArticles.length) * 100);
+                
+                // Get unique sections in this edition
+                const sectionsList = Array.from(new Set(dayArticles.map(a => a.ie_section || 'General'))).slice(0, 3);
+                
+                // Friendly human readable date format
+                let formattedDate = dateStr;
+                try {
+                  const d = new Date(dateStr);
+                  if (!isNaN(d.getTime())) {
+                    formattedDate = d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+                  }
+                } catch (e) {}
+
+                const todayStr = new Date().toISOString().slice(0, 10);
+                const isToday = dateStr === todayStr;
+
+                return (
+                  <div 
+                    key={dateStr}
+                    onClick={() => setSelectedDateForArticles(dateStr)}
+                    className="group bg-[var(--sur)] border border-[var(--bd)]/45 rounded-2xl p-5 hover:border-[var(--gd)]/60 transition duration-150 cursor-pointer shadow-sm hover:shadow-md flex flex-col justify-between space-y-4 relative overflow-hidden"
+                  >
+                    {isToday && (
+                      <div className="absolute top-0 right-0 bg-[var(--gd)] text-[var(--bg)] text-[8px] font-extrabold uppercase px-2.5 py-0.5 rounded-bl-lg tracking-wider">
+                        Today's Edition
+                      </div>
+                    )}
+                    <div className="space-y-1.5 text-left">
+                      <div className="flex justify-between items-start">
+                        <span className="text-[10px] font-mono text-[var(--t3)] tracking-wider uppercase font-bold">
+                          {dayArticles[0]?.newspaper || 'Indian Express'}
+                        </span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteNewspaper(dateStr);
+                          }}
+                          className="text-[var(--t3)] hover:text-red-500 hover:bg-red-500/10 p-1 rounded-lg transition duration-150 -mt-1 -mr-1 z-10"
+                          title="Delete this Edition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <h3 className="text-base font-serif font-bold text-[var(--t1)] group-hover:text-[var(--gd)] transition duration-150">
+                        {formattedDate}
+                      </h3>
+                      <p className="text-[11px] text-[var(--t3)] font-mono">
+                        {dayArticles.length} Article{dayArticles.length > 1 ? 's' : ''} mapped
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      {/* Sections breakdown */}
+                      <div className="flex flex-wrap gap-1">
+                        {sectionsList.map(sec => (
+                          <span key={sec} className="px-2 py-0.5 bg-[var(--ra)] border border-[var(--bd)]/40 text-[var(--t2)] text-[9px] rounded-full font-sans">
+                            {sec}
+                          </span>
+                        ))}
+                        {dayArticles.length > 3 && (
+                          <span className="px-2 py-0.5 text-[var(--t3)] text-[9px] font-mono">
+                            +{dayArticles.length - sectionsList.length} more
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="space-y-1 font-sans text-left">
+                        <div className="flex justify-between text-[9px] font-mono text-[var(--t2)]">
+                          <span>Progress: {readArticles}/{dayArticles.length} read</span>
+                          <span>{progressPercent}%</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-[var(--bd)]/35 rounded-full overflow-hidden">
+                          <div 
+                            className="h-full bg-[var(--gd)] rounded-full transition-all duration-300"
+                            style={{ width: `${progressPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
     }
+
+    // List of articles for the selected date
+    const displayedDate = selectedDateForArticles;
+    const todayArticles = articles.filter(a => a.date === displayedDate);
 
     const sections = ['Editorial', 'Explained', 'Front Page', 'Economy', 'Ideas', 'General'];
     const grouped: Record<string, Article[]> = {};
@@ -1331,19 +1519,48 @@ The global climate framework centres on the UNFCCC (1992) and the Paris Agreemen
       }
     });
 
+    let formattedDate = displayedDate;
+    try {
+      const d = new Date(displayedDate);
+      if (!isNaN(d.getTime())) {
+        formattedDate = d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      }
+    } catch (e) {}
+
     return (
       <div className="space-y-6">
-        <div className="flex justify-between items-center flex-wrap gap-4 border-b border-[var(--bd)]/30 pb-3">
-          <div>
-            <h2 className="text-lg font-serif font-bold text-[var(--t1)]">📰 Study Shelf: {displayedDate}</h2>
-            <p className="text-xs text-[var(--t3)] font-sans">{todayArticles.length} notable analysis pieces archived</p>
+        <div className="flex justify-between items-center flex-wrap gap-4 border-b border-[var(--bd)]/30 pb-3 text-left">
+          <div className="flex items-center gap-3">
+            <button 
+              onClick={() => setSelectedDateForArticles(null)}
+              className="p-2 bg-[var(--sur)] border border-[var(--bd)] rounded-xl hover:bg-[var(--ra)] transition shrink-0 cursor-pointer"
+              title="Back to Editions"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--t1)]" />
+            </button>
+            <div>
+              <h2 className="text-lg font-serif font-bold text-[var(--t1)]">📰 {formattedDate}</h2>
+              <p className="text-xs text-[var(--t3)] font-sans">{todayArticles.length} notable analysis pieces archived</p>
+            </div>
           </div>
-          <button 
-            onClick={() => navigateTo('import')}
-            className="px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] rounded-xl text-xs font-bold font-sans hover:bg-[var(--gd2)] transition duration-150 shrink-0"
-          >
-            📥 Import Daily Extraction
-          </button>
+          <div className="flex items-center gap-2">
+            {displayedDate && (
+              <button 
+                onClick={() => handleDeleteNewspaper(displayedDate)}
+                className="px-3.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-600 rounded-xl text-xs font-bold font-sans border border-red-500/20 transition duration-150 shrink-0 flex items-center gap-1.5 cursor-pointer"
+                title="Delete this entire edition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Edition
+              </button>
+            )}
+            <button 
+              onClick={() => navigateTo('import')}
+              className="px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] rounded-xl text-xs font-bold font-sans hover:bg-[var(--gd2)] transition duration-150 shrink-0"
+            >
+              📥 Import Daily Extraction
+            </button>
+          </div>
         </div>
 
         {todayArticles.length === 0 ? (
@@ -1359,13 +1576,14 @@ The global climate framework centres on the UNFCCC (1992) and the Paris Agreemen
             </button>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-6 text-left">
             {sections.map(section => {
-              const artsInSection = grouped[section] || [];
+              const artsInSection = (grouped[section] || [])
+                .sort((a, b) => (a.page || 0) - (b.page || 0));
               if (artsInSection.length === 0) return null;
               return (
                 <div key={section} className="space-y-3 font-sans">
-                  <h3 className="text-xs font-extrabold text-[var(--gd)] uppercase tracking-wider border-b border-[var(--bd)]/30 pb-1 flex items-center gap-1.5">
+                  <h3 className="text-xs font-extrabold text-[var(--gd)] uppercase tracking-wider border-b border-[var(--bd)]/30 pb-1 flex items-center gap-1.5 text-left">
                     <Layers className="w-3.5 h-3.5 text-[var(--gd)] shrink-0" />
                     {section} Section ({artsInSection.length})
                   </h3>
@@ -2364,11 +2582,15 @@ STUDENT QUESTION: ${q}`;
               {askHistory.length > 0 && (
                 <button
                   onClick={() => {
-                    if (window.confirm('Clear your Ask AI query history?')) {
-                      saveAskHistory([]);
-                    }
+                    triggerConfirm(
+                      'Clear Chat History',
+                      'Are you sure you want to clear your Ask AI query history?',
+                      () => {
+                        saveAskHistory([]);
+                      }
+                    );
                   }}
-                  className="w-full py-2 bg-red-500/5 text-red-600 border border-red-500/10 text-xs font-bold rounded-xl hover:bg-red-500/10 transition duration-150"
+                  className="w-full py-2 bg-red-500/5 text-red-600 border border-red-500/10 text-xs font-bold rounded-xl hover:bg-red-500/10 transition duration-150 cursor-pointer"
                 >
                   Clear Chat History
                 </button>
@@ -2385,11 +2607,15 @@ STUDENT QUESTION: ${q}`;
     const activeSummary = selectedSummaryId ? topicSummaries.find(s => s.id === selectedSummaryId) : null;
 
     const handleDeleteSummary = (id: string) => {
-      if (window.confirm('Are you sure you want to delete this topic rollup summary?')) {
-        const updated = topicSummaries.filter(s => s.id !== id);
-        saveSummaries(updated);
-        setSelectedSummaryId(updated[0]?.id || null);
-      }
+      triggerConfirm(
+        'Delete Summary',
+        'Are you sure you want to delete this topic rollup summary?',
+        () => {
+          const updated = topicSummaries.filter(s => s.id !== id);
+          saveSummaries(updated);
+          setSelectedSummaryId(updated[0]?.id || null);
+        }
+      );
     };
 
     const handleExportSummary = (s: TopicSummary) => {
@@ -2684,15 +2910,26 @@ ${s.markdown}`;
     };
 
     const handleClearDatabase = () => {
-      if (window.confirm('CRITICAL WARNING: This will permanently wipe all local analysis entries, study cards, AI summaries, and glossary indexes.\n\nProceed ONLY if you have exported backups.')) {
-        if (window.confirm('Type "DELETE ALL" to wipe system study directories.')) {
-          saveArticles([]);
-          saveSummaries([]);
-          saveAskHistory([]);
-          alert('Newspaper Mapper local directories purged.');
-          navigateTo('today');
+      triggerConfirm(
+        'Critical Purge Warning',
+        'CRITICAL WARNING: This will permanently wipe all local analysis entries, study cards, AI summaries, and glossary indexes.\n\nProceed ONLY if you have exported backups.',
+        () => {
+          triggerConfirm(
+            'Confirm Total Deletion',
+            'Type "DELETE ALL" to confirm total wipe of system study directories.',
+            () => {
+              saveArticles([]);
+              saveSummaries([]);
+              saveAskHistory([]);
+              navigateTo('today');
+            },
+            {
+              inputRequiredValue: 'DELETE ALL',
+              inputPlaceholder: 'DELETE ALL'
+            }
+          );
         }
-      }
+      );
     };
 
     return (
@@ -2879,7 +3116,12 @@ ${art.personal_notes || ''}`).join('\n\n---\n\n');
         ].map(tab => (
           <button
             key={tab.id}
-            onClick={() => navigateTo(tab.id, null, null, null, true)}
+            onClick={() => {
+              if (tab.id === 'today') {
+                setSelectedDateForArticles(null);
+              }
+              navigateTo(tab.id, null, null, null, true);
+            }}
             className={`px-3 py-2 font-sans text-xs font-extrabold uppercase tracking-wider whitespace-nowrap border-b-2 transition duration-150 ${
               activeSubTab === tab.id && selectedArticleCode === null
                 ? 'text-[var(--gd)] border-[var(--gd)] font-extrabold bg-[var(--gd)]/5 rounded-t-xl'
@@ -2949,6 +3191,52 @@ ${art.personal_notes || ''}`).join('\n\n---\n\n');
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Elegant Confirmation Modal */}
+      {confirmDialog && confirmDialog.isOpen && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
+          <div className="bg-[var(--sur)] border-2 border-[var(--gd)] rounded-2xl w-full max-w-md overflow-hidden shadow-2xl p-6 space-y-4">
+            <h3 className="text-base font-serif font-bold text-[var(--t1)]">
+              {confirmDialog.title}
+            </h3>
+            <p className="text-xs text-[var(--t2)] leading-relaxed whitespace-pre-line">
+              {confirmDialog.message}
+            </p>
+
+            {confirmDialog.inputRequiredValue !== undefined && (
+              <input
+                type="text"
+                className="w-full bg-[var(--bg)] border border-[var(--bd)] rounded-xl px-3 py-2 text-xs text-[var(--t1)] focus:outline-none focus:border-[var(--gd)] font-mono"
+                placeholder={confirmDialog.inputPlaceholder || "Type here..."}
+                value={confirmDialog.inputValue || ''}
+                onChange={(e) => setConfirmDialog({ ...confirmDialog, inputValue: e.target.value })}
+              />
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 bg-[var(--ra)] border border-[var(--bd)]/40 text-xs font-bold text-[var(--t2)] rounded-xl hover:bg-[var(--ra)]/80 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={confirmDialog.inputRequiredValue !== undefined && confirmDialog.inputValue?.trim() !== confirmDialog.inputRequiredValue}
+                onClick={() => {
+                  confirmDialog.onConfirm();
+                }}
+                className={`px-4 py-2 text-white text-xs font-bold rounded-xl transition cursor-pointer ${
+                  confirmDialog.inputRequiredValue !== undefined && confirmDialog.inputValue?.trim() !== confirmDialog.inputRequiredValue
+                    ? 'bg-red-500/30 text-white/50 cursor-not-allowed'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                Confirm
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -112,12 +112,12 @@ export default function ProgressTrackerTab({
 
         <div className="bg-white p-4 rounded-xl border border-brand-navy/10 shadow-3xs flex flex-col justify-between">
           <div className="flex items-center gap-2 text-brand-navy">
-            <BrainCircuit className="w-4 h-4 text-brand-teal" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-slate">Spaced Recalls</span>
+            <Layers className="w-4 h-4 text-brand-teal" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-slate">Slides Reviewed</span>
           </div>
           <div className="mt-2.5">
-            <p className="text-2xl font-mono font-bold text-brand-navy">{flashcardsCompleted} / {totalTopics}</p>
-            <p className="text-[9px] font-serif text-gray-500 italic mt-0.5">Leitner decks revision active</p>
+            <p className="text-2xl font-mono font-bold text-brand-navy">{slidesViewed} / {totalTopics}</p>
+            <p className="text-[9px] font-serif text-gray-500 italic mt-0.5">Study deck summaries viewed</p>
           </div>
         </div>
 
@@ -424,7 +424,7 @@ export default function ProgressTrackerTab({
               allTopicsList = allTopicsList.filter(item => !item.progress.read);
             } else if (topicFilter === 'in-progress') {
               allTopicsList = allTopicsList.filter(item => 
-                !item.progress.read && (item.progress.slides || item.progress.concepts || item.progress.flashcards)
+                !item.progress.read && (item.progress.slides || item.progress.concepts)
               );
             }
 
@@ -506,21 +506,6 @@ export default function ProgressTrackerTab({
                           <Lightbulb className="w-2.5 h-2.5 shrink-0" />
                           <span>Concepts</span>
                           {prog.concepts && <Check className="w-2 h-2 ml-0.5" />}
-                        </button>
-
-                        {/* Recall */}
-                        <button 
-                          onClick={() => handleToggle(item.topic.id, 'flashcards')}
-                          className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[9px] font-bold uppercase transition duration-150 ${
-                            prog.flashcards 
-                              ? 'bg-brand-teal/10 text-brand-teal border-brand-teal/25' 
-                              : 'bg-white text-gray-400 border-gray-200 hover:border-brand-navy/30'
-                          }`}
-                          title={prog.flashcards ? "Leitner Spaced Recalled" : "Mark Flashcards Completed"}
-                        >
-                          <BrainCircuit className="w-2.5 h-2.5 shrink-0" />
-                          <span>Recall</span>
-                          {prog.flashcards && <Check className="w-2 h-2 ml-0.5" />}
                         </button>
 
                         {/* PYQs */}

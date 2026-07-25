@@ -3,7 +3,7 @@ import {
   Folder as FolderIcon, Plus, BookOpen, Trash2, Import, 
   AlertCircle, FileText, X, FolderPlus, UploadCloud, Upload,
   Landmark, Coins, Hourglass, Globe, Leaf, Cpu, Globe2, Users, Heart, PenTool, Shield, Flame, Newspaper, BarChart3, HelpCircle, Edit2, Check, ArrowRight,
-  RefreshCw, Copy, ChevronLeft, FolderOpen
+  RefreshCw, Copy, ChevronLeft, FolderOpen, ArrowUp, ArrowDown
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
@@ -35,6 +35,7 @@ interface ChapterLibraryTabProps {
   onRenameFolder?: (folderId: string, newName: string) => void;
   onDeleteFolder?: (folderId: string) => void;
   onMoveChapter?: (chapterId: string, targetFolderId: string) => void;
+  onUpdateChapters?: (chapters: Chapter[]) => void;
   topicProgress?: Record<string, TopicProgress>;
   flashcards?: Flashcard[];
   activeFolderId: string | null;
@@ -114,6 +115,7 @@ export default function ChapterLibraryTab({
   onRenameFolder,
   onDeleteFolder,
   onMoveChapter,
+  onUpdateChapters,
   topicProgress = {},
   flashcards = [],
   activeFolderId,
@@ -416,12 +418,6 @@ export default function ChapterLibraryTab({
             explanation: "The doctrine originating in England that means a law is valid if it has been passed through the correct formal parliamentary process.",
             article: "Article 21",
             exam_angle: "UPSC GS Paper II - Comparison of Indian and US constitutional systems."
-          }
-        ],
-        flashcards: [
-          {
-            front: "Which famous case reversed the Gopalan judgment and established the principle of 'Due Process' in Article 21?",
-            back: "Maneka Gandhi v. Union of India (1978)."
           }
         ],
         lesson_slides: [
@@ -762,6 +758,36 @@ export default function ChapterLibraryTab({
   const activeFolder = folders.find(f => f.id === activeFolderId) || null;
   const filteredChapters = chapters.filter(c => c.folderId === activeFolderId);
 
+  const handleMoveChapterOrder = (chapterId: string, direction: 'up' | 'down') => {
+    if (!onUpdateChapters) return;
+    
+    const index = filteredChapters.findIndex(c => c.id === chapterId);
+    if (index === -1) return;
+    
+    const newFiltered = [...filteredChapters];
+    if (direction === 'up' && index > 0) {
+      const temp = newFiltered[index];
+      newFiltered[index] = newFiltered[index - 1];
+      newFiltered[index - 1] = temp;
+    } else if (direction === 'down' && index < newFiltered.length - 1) {
+      const temp = newFiltered[index];
+      newFiltered[index] = newFiltered[index + 1];
+      newFiltered[index + 1] = temp;
+    } else {
+      return;
+    }
+    
+    let filteredIdx = 0;
+    const nextChapters = chapters.map(c => {
+      if (c.folderId === activeFolderId) {
+        return newFiltered[filteredIdx++];
+      }
+      return c;
+    });
+    
+    onUpdateChapters(nextChapters);
+  };
+
   return (
     <div id="chapter_library_tab" className="space-y-6 text-left relative">
       
@@ -900,24 +926,54 @@ export default function ChapterLibraryTab({
               </div>
             ) : (
               <div className="divide-y divide-[var(--bd)]">
-                {filteredChapters.map(chapter => (
+                {filteredChapters.map((chapter, index) => (
                   <div key={chapter.id} className="p-4 sm:p-5 hover:bg-[var(--ra)]/40 transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-sm font-bold text-[var(--t1)] hover:text-[var(--gd)] transition cursor-pointer font-serif" onClick={() => onSelectChapter(chapter.id)}>
-                          {chapter.title}
-                        </h4>
-                        {chapter.source && (
-                          <span className="text-[9px] uppercase tracking-wider font-mono bg-[var(--ra)] text-[var(--t2)] px-1.5 py-0.5 rounded-lg border border-[var(--bd)]">
-                            Ref: {chapter.source}
-                          </span>
-                        )}
+                    <div className="flex items-center gap-4 min-w-0 flex-1">
+                      {/* Reordering Controls */}
+                      <div className="flex flex-col gap-0.5 shrink-0 bg-[var(--ra)]/80 p-1 rounded-xl border border-[var(--bd)]/45">
+                        <button
+                          onClick={() => handleMoveChapterOrder(chapter.id, 'up')}
+                          disabled={index === 0}
+                          className={`p-1 rounded-lg transition ${
+                            index === 0 
+                              ? 'text-[var(--t3)]/20 cursor-not-allowed' 
+                              : 'text-[var(--t2)] hover:text-[var(--gd)] hover:bg-[var(--sur)] cursor-pointer'
+                          }`}
+                          title="Move Chapter Up"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleMoveChapterOrder(chapter.id, 'down')}
+                          disabled={index === filteredChapters.length - 1}
+                          className={`p-1 rounded-lg transition ${
+                            index === filteredChapters.length - 1 
+                              ? 'text-[var(--t3)]/20 cursor-not-allowed' 
+                              : 'text-[var(--t2)] hover:text-[var(--gd)] hover:bg-[var(--sur)] cursor-pointer'
+                          }`}
+                          title="Move Chapter Down"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <p className="text-xs text-[var(--t2)] font-serif leading-relaxed line-clamp-2 max-w-2xl">{chapter.description}</p>
-                      <div className="flex items-center gap-3 text-[10px] text-[var(--t3)] font-mono">
-                        <span>Topics: {chapter.topics ? chapter.topics.length : 0}</span>
-                        <span>•</span>
-                        <span>Created: {new Date(chapter.createdAt || new Date()).toLocaleDateString()}</span>
+
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-[var(--t1)] hover:text-[var(--gd)] transition cursor-pointer font-serif text-left" onClick={() => onSelectChapter(chapter.id)}>
+                            {chapter.title}
+                          </h4>
+                          {chapter.source && (
+                            <span className="text-[9px] uppercase tracking-wider font-mono bg-[var(--ra)] text-[var(--t2)] px-1.5 py-0.5 rounded-lg border border-[var(--bd)]">
+                              Ref: {chapter.source}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--t2)] font-serif leading-relaxed text-left line-clamp-2 max-w-2xl">{chapter.description}</p>
+                        <div className="flex items-center gap-3 text-[10px] text-[var(--t3)] font-mono">
+                          <span>Topics: {chapter.topics ? chapter.topics.length : 0}</span>
+                          <span>•</span>
+                          <span>Created: {new Date(chapter.createdAt || new Date()).toLocaleDateString()}</span>
+                        </div>
                       </div>
                     </div>
 
@@ -985,13 +1041,12 @@ export default function ChapterLibraryTab({
               let completedPoints = 0;
               folderChapters.forEach(c => {
                 (c.topics || []).forEach(t => {
-                  totalPoints += 4;
+                  totalPoints += 3;
                   const prog = topicProgress?.[t.id];
                   if (prog) {
                     if (prog.read) completedPoints += 1;
                     if (prog.slides) completedPoints += 1;
                     if (prog.concepts) completedPoints += 1;
-                    if (prog.flashcards) completedPoints += 1;
                   }
                 });
               });

@@ -17,6 +17,7 @@ import {
   getStoredGeminiKey
 } from '../utils/gemini';
 import { SubjectType, Flashcard } from '../types';
+import { renderFormattedMarkdown } from '../utils/markdown';
 
 interface AIDrawerProps {
   sectionText: string;
@@ -342,11 +343,11 @@ export default function AIDrawer({
                     <div key={idx} className="bg-white p-3.5 rounded-lg border border-brand-navy/5 shadow-xs space-y-2">
                       <div className="text-left">
                         <span className="text-[9px] uppercase font-bold text-brand-gold font-mono">Front (Recall Prompt):</span>
-                        <p className="text-xs font-bold text-brand-navy">{fc.front}</p>
+                        <div className="text-xs font-bold text-brand-navy leading-relaxed">{renderFormattedMarkdown(fc.front)}</div>
                       </div>
                       <div className="pt-2 border-t border-brand-navy/5 text-left">
                         <span className="text-[9px] uppercase font-bold text-brand-teal font-mono">Back (Key Fact):</span>
-                        <p className="text-xs text-brand-slate font-serif">{fc.back}</p>
+                        <div className="text-xs text-brand-slate font-serif leading-relaxed">{renderFormattedMarkdown(fc.back)}</div>
                       </div>
                     </div>
                   ))}

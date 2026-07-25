@@ -7,11 +7,12 @@ import {
   ArrowLeft, BrainCircuit, PenTool, Globe, ChevronDown, ChevronUp, Eye, EyeOff, Upload,
   Highlighter, Trash2, X, Undo2
 } from 'lucide-react';
-import { Chapter, Topic, PYQQuestion, TopicProgress, MCQItem, ThemeKey } from '../types';
+import { Chapter, Topic, PYQQuestion, TopicProgress, MCQItem, ThemeKey, UPSCState, Flashcard } from '../types';
 import { DEFAULT_PYQS } from '../data/defaultSyllabus';
 import { PYQ_QUESTIONS } from '../data/pyqQuestions';
-import { callGemini, generateMCQDrill } from '../utils/gemini';
+import { callGemini, generateMCQDrill, getStoredGeminiModel } from '../utils/gemini';
 import { renderFormattedMarkdown } from '../utils/markdown';
+import AIGeneratedSection from './AIGeneratedSection';
 import * as pdfjsLib from 'pdfjs-dist';
 
 // Configure pdfjs worker
@@ -43,6 +44,50 @@ function getSelectionCharacterOffsetWithin(element: HTMLElement) {
   return { start, end };
 }
 
+function parseInlineMarkdown(text: string): React.ReactNode[] {
+  if (!text) return [];
+
+  const tokenRegex = /(\*\*.*?\*\*|__.*?__|\*.*?\*|_.*?_|`.*?`)/g;
+  const parts = text.split(tokenRegex);
+
+  return parts.map((part, index) => {
+    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
+      return <strong key={index} className="font-bold text-[var(--t1)]">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={index} className="italic text-[var(--t2)]">{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith('_') && part.endsWith('_')) {
+      return <em key={index} className="italic text-[var(--t2)]">{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={index} className="bg-[var(--ra)] border border-[var(--bd)] px-1 py-0.5 rounded text-xs font-mono text-[var(--gd)]">{part.slice(1, -1)}</code>;
+    }
+    return part;
+  });
+}
+
+function processNodesWithInlineMarkdown(node: React.ReactNode): React.ReactNode {
+  if (typeof node === 'string') {
+    return parseInlineMarkdown(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map((child, idx) => (
+      <React.Fragment key={idx}>{processNodesWithInlineMarkdown(child)}</React.Fragment>
+    ));
+  }
+  if (React.isValidElement(node)) {
+    const element = node as React.ReactElement<any>;
+    if (element.props && element.props.children) {
+      return React.cloneElement(element, {
+        ...element.props,
+        children: processNodesWithInlineMarkdown(element.props.children)
+      });
+    }
+  }
+  return node;
+}
+
 interface ChapterReaderTabProps {
   chapter: Chapter;
   bookmarks: any[];
@@ -60,6 +105,9 @@ interface ChapterReaderTabProps {
   initialTab?: string;
   onClearNavigationParams?: () => void;
   onNavigateToTopic?: (chapterNumber: number, topicId: string, tab: string) => void;
+  customPyqs?: any[];
+  state: UPSCState;
+  onSaveState: (state: UPSCState | ((prev: UPSCState) => UPSCState)) => void;
 }
 
 const DEFAULT_OFFLINE_MCQS: Record<string, MCQItem[]> = {
@@ -83,8 +131,28 @@ const DEFAULT_OFFLINE_MCQS: Record<string, MCQItem[]> = {
   ]
 };
 
-const resolvePYQ = (qid: string, pIdx: number): any => {
-  // 1. Try to find in DEFAULT_PYQS
+const resolvePYQ = (qid: string, pIdx: number, customPyqs?: any[]): any => {
+  // 1. Try to find in customPyqs first (uploaded via PYQ practice)
+  if (customPyqs) {
+    const foundCustom = customPyqs.find(q => q.id === qid);
+    if (foundCustom) {
+      return {
+        id: foundCustom.id,
+        year: foundCustom.year,
+        question: foundCustom.question,
+        options: Array.isArray(foundCustom.options) ? foundCustom.options : [
+          foundCustom.options.a || '',
+          foundCustom.options.b || '',
+          foundCustom.options.c || '',
+          foundCustom.options.d || ''
+        ],
+        answer: String(foundCustom.answer || foundCustom.correct_option || '').toUpperCase(),
+        explanation: foundCustom.explanation || foundCustom.answer_explanation || 'No explanation provided.'
+      };
+    }
+  }
+
+  // 2. Try to find in DEFAULT_PYQS
   const foundDefault = DEFAULT_PYQS.find(q => q.id === qid);
   if (foundDefault) {
     return {
@@ -97,7 +165,7 @@ const resolvePYQ = (qid: string, pIdx: number): any => {
     };
   }
 
-  // 2. Try to find in PYQ_QUESTIONS
+  // 3. Try to find in PYQ_QUESTIONS
   const foundGlobal = PYQ_QUESTIONS.find(q => q.id === qid);
   if (foundGlobal) {
     return {
@@ -115,7 +183,7 @@ const resolvePYQ = (qid: string, pIdx: number): any => {
     };
   }
 
-  // 3. Fallback to DEFAULT_OFFLINE_MCQS
+  // 4. Fallback to DEFAULT_OFFLINE_MCQS
   const fallback = DEFAULT_OFFLINE_MCQS['t01'][pIdx];
   if (fallback) {
     return {
@@ -212,7 +280,10 @@ export default function ChapterReaderTab({
   initialSectionId,
   initialTab,
   onClearNavigationParams,
-  onNavigateToTopic
+  onNavigateToTopic,
+  customPyqs = [],
+  state,
+  onSaveState
 }: ChapterReaderTabProps) {
   // Handle cross-topic or initial navigation parameters
   useEffect(() => {
@@ -224,7 +295,7 @@ export default function ChapterReaderTab({
         }
       }
       if (initialTab) {
-        const validTabs = ['read', 'lesson', 'concepts', 'cards', 'pyq', 'mcq', 'practice', 'ca', 'notes'];
+        const validTabs = ['read', 'lesson', 'concepts', 'pyq', 'mcq', 'practice', 'ca', 'notes'];
         if (validTabs.includes(initialTab)) {
           setActiveTab(initialTab as any);
         }
@@ -248,7 +319,7 @@ export default function ChapterReaderTab({
       return 22;
     }
     if (tab === 'read') return Math.max(18, baseSize);
-    if (tab === 'concepts' || tab === 'lesson' || tab === 'practice' || tab === 'ca' || tab === 'notes' || tab === 'cards') {
+    if (tab === 'concepts' || tab === 'lesson' || tab === 'practice' || tab === 'ca' || tab === 'notes') {
       return baseSize;
     }
     return Math.max(18, baseSize);
@@ -277,7 +348,7 @@ export default function ChapterReaderTab({
   // Layout states
   const [activeTopicIdx, setActiveTopicIdx] = useState<number>(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeTab, setActiveTab] = useState<'read' | 'lesson' | 'concepts' | 'cards' | 'pyq' | 'mcq' | 'practice' | 'ca' | 'notes'>('read');
+  const [activeTab, setActiveTab] = useState<'read' | 'lesson' | 'concepts' | 'pyq' | 'mcq' | 'practice' | 'ca' | 'notes'>('read');
   
   // Interactive Topic contents
   const currentTopic: Topic | undefined = (chapter && chapter.topics) ? (chapter.topics[activeTopicIdx] || chapter.topics[0]) : undefined;
@@ -441,6 +512,7 @@ export default function ChapterReaderTab({
   const [mcqLoading, setMcqLoading] = useState(false);
   const [mcqLoadingStatus, setMcqLoadingStatus] = useState('');
   const [mcqAnswers, setMcqAnswers] = useState<Record<string, string>>({});
+  const [addedMcqToLeitner, setAddedMcqToLeitner] = useState<Set<string>>(new Set<string>());
 
   // 7. Practice: 3 screens (Feynman, Socratic, Mains)
   const [practiceMode, setPracticeMode] = useState<'feynman' | 'socratic' | 'mains'>('feynman');
@@ -474,6 +546,203 @@ export default function ChapterReaderTab({
 
   // 9. Notes Scratchpad
   const [localNotes, setLocalNotes] = useState(topicProgress.notes || "");
+  const [matchingPyqLoading, setMatchingPyqLoading] = useState(false);
+  const [mcqCount, setMcqCount] = useState(5);
+  const [mcqSource, setMcqSource] = useState<'ai' | 'json'>('ai');
+
+  // Leitner Sync states
+  const [cardFront, setCardFront] = useState('');
+  const [cardBack, setCardBack] = useState('');
+  const [showCardSuccess, setShowCardSuccess] = useState(false);
+  const [cardCountToGenerate, setCardCountToGenerate] = useState(5);
+  const [addedConcepts, setAddedConcepts] = useState<Record<string, boolean>>({});
+  const [showCustomLeitner, setShowCustomLeitner] = useState(false);
+
+  const handleAddLeitnerCard = (front: string, back: string) => {
+    const newCard: Flashcard = {
+      id: `fc-ai-leitner-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      chapterId: chapter.id,
+      topicId: currentTopic?.id || 'unknown',
+      chapterTitle: chapter.title,
+      topicTitle: currentTopic?.title || 'unknown',
+      front: front,
+      back: back,
+      subject: chapter.subject || 'polity',
+      box: 1,
+      streak: 0,
+      nextReviewDate: new Date().toISOString().split('T')[0],
+      createdAt: new Date().toISOString()
+    };
+    
+    onSaveState((prev) => ({
+      ...prev,
+      flashcards: [...(prev.flashcards || []), newCard]
+    }));
+    setShowCardSuccess(true);
+    setTimeout(() => setShowCardSuccess(false), 3000);
+  };
+
+  const handleIncorrectMcqLeitner = async (q: any, selectedOptChar: string, isManualImportant = false) => {
+    setAddedMcqToLeitner(prev => {
+      const next = new Set(prev);
+      next.add(q.id);
+      return next;
+    });
+
+    const contextText = isManualImportant 
+      ? `The student got this MCQ correct or wants to save it because they find this concept highly important for the exam.`
+      : `The student got this MCQ question wrong.`;
+
+    const prompt = `You are an expert UPSC CSE mentor. ${contextText}
+We want to add a highly effective spaced-repetition Leitner card to their deck as an "atomic concept card" for memory consolidation.
+
+MCQ Question: ${q.question}
+Options:
+${q.options.map((opt: string, i: number) => `${String.fromCharCode(65 + i)}. ${opt}`).join('\n')}
+Correct Option: ${q.answer}
+Explanation of Correct Answer: ${q.explanation}
+
+Your job is to formulate a perfect atomic concept card:
+- Front: A short, high-yield, specific concept keyword or question. It should refer to the core subject matter in relation to its specific aspect. Keep it very short (e.g. "Fourth Schedule of constitution (in relation to seat allocation)" or "Article 356 (in relation to governor's report)").
+- Back: A clear, concise, self-contained single-sentence statement of the absolute core truth/fact, directly from the explanation and question correction. Do not include options, question framing, or conversational preamble.
+
+Return raw JSON of the card conforming to this schema:
+{
+  "front": "Front text here",
+  "back": "Back text here"
+}
+
+Ensure the output is ONLY valid raw JSON. No markdown wrappers.`;
+
+    try {
+      const activeModel = getStoredGeminiModel();
+      const res = await callGemini(prompt, activeModel);
+      let clean = res.trim();
+      if (clean.includes('```')) {
+        clean = clean.substring(clean.indexOf('{'), clean.lastIndexOf('}') + 1);
+      }
+      const data = JSON.parse(clean);
+      if (data.front && data.back) {
+        handleAddLeitnerCard(data.front, data.back);
+      } else {
+        throw new Error("Invalid structure");
+      }
+    } catch (e) {
+      console.error("Failed to generate atomic concept card via Gemini:", e);
+      const fallbackFront = `Concept: ${currentTopic?.title || 'MCQ Concept'}\n${q.question.slice(0, 100)}...`;
+      const fallbackBack = `Correct Answer: Option ${q.answer} (${q.options[q.answer.charCodeAt(0) - 65]})\n\nExplanation: ${q.explanation}`;
+      handleAddLeitnerCard(fallbackFront, fallbackBack);
+    }
+  };
+
+  const handleMatchPYQs = async () => {
+    if (!currentTopic) return;
+    setMatchingPyqLoading(true);
+    try {
+      const allAvailablePyqs = [...(PYQ_QUESTIONS || []), ...(customPyqs || [])];
+      const keywords = currentTopic.title.toLowerCase().split(/\s+/).filter(w => w.length > 3);
+      const candidates = allAvailablePyqs.filter(q => {
+        const text = `${q.question} ${q.chapter || ''} ${q.section || ''}`.toLowerCase();
+        return keywords.some(kw => text.includes(kw));
+      }).slice(0, 15);
+
+      if (candidates.length === 0) {
+        // Fallback: Ask Gemini to generate 2 highly relevant UPSC Prelims style actual or simulated PYQs with answers & explanations
+        const prompt = `Topic: ${currentTopic.title}
+Context: ${currentTopic.full_text || currentTopic.raw_text || ''}
+
+No PYQs found in the uploaded master index for this topic. Please generate 2 highly realistic UPSC Prelims style questions on this topic, modeled exactly on the official exam. Provide detailed answers and detailed explanations.
+Conform STRICTLY to this JSON format (no commentary, markdown wrap or prefix, just raw JSON array of objects):
+[
+  {
+    "id": "pyq-gen-${Date.now()}-1",
+    "year": "UPSC Prelims (Simulated)",
+    "question": "Question statement text here...",
+    "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
+    "answer": "A",
+    "explanation": "Explanation statement text here..."
+  }
+]`;
+        const response = await callGemini(prompt, getStoredGeminiModel());
+        let cleanedJson = response.trim();
+        if (cleanedJson.includes('```')) {
+          cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+        }
+        const generated = JSON.parse(cleanedJson);
+        const updatedChapters = state.chapters.map(ch => {
+          if (ch.id === chapter.id) {
+            return {
+              ...ch,
+              topics: ch.topics.map(t => {
+                if (t.id === currentTopic.id) {
+                  return { ...t, pyqs: generated };
+                }
+                return t;
+              })
+            };
+          }
+          return ch;
+        });
+        onSaveState({ ...state, chapters: updatedChapters });
+        return;
+      }
+
+      const candidatesData = candidates.map(c => ({ id: c.id, question: c.question }));
+      const prompt = `Topic: ${currentTopic.title}
+Context: ${currentTopic.full_text || currentTopic.raw_text || ''}
+
+Candidate UPSC Questions:
+${JSON.stringify(candidatesData, null, 2)}
+
+Filter these questions. Return a JSON array containing ONLY the matching IDs of the questions that are genuinely relevant to this study topic. No conversation, just raw JSON.`;
+
+      const resultText = await callGemini(prompt, getStoredGeminiModel());
+      let cleanRes = resultText.trim();
+      if (cleanRes.includes('```')) {
+        cleanRes = cleanRes.substring(cleanRes.indexOf('['), cleanRes.lastIndexOf(']') + 1);
+      }
+      const matchedIds: string[] = JSON.parse(cleanRes);
+
+      if (matchedIds.length > 0) {
+        const updatedChapters = state.chapters.map(ch => {
+          if (ch.id === chapter.id) {
+            return {
+              ...ch,
+              topics: ch.topics.map(t => {
+                if (t.id === currentTopic.id) {
+                  return { ...t, pyq_ids: matchedIds };
+                }
+                return t;
+              })
+            };
+          }
+          return ch;
+        });
+        onSaveState({ ...state, chapters: updatedChapters });
+      } else {
+        // Fallback mock questions
+        const updatedChapters = state.chapters.map(ch => {
+          if (ch.id === chapter.id) {
+            return {
+              ...ch,
+              topics: ch.topics.map(t => {
+                if (t.id === currentTopic.id) {
+                  return { ...t, pyq_ids: candidates.slice(0, 3).map(c => c.id) };
+                }
+                return t;
+              })
+            };
+          }
+          return ch;
+        });
+        onSaveState({ ...state, chapters: updatedChapters });
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setMatchingPyqLoading(false);
+    }
+  };
 
   // Sync state notes
   useEffect(() => {
@@ -605,89 +874,93 @@ export default function ChapterReaderTab({
     localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
   };
 
-  // Format paragraph text by wrapping saved highlights by precise index offsets
+  // Format paragraph text by wrapping saved highlights by precise index offsets and parsing inline markdown
   const renderParagraphWithHighlights = (para: string, pIdx: number) => {
-    if (!showHighlights || !highlights || highlights.length === 0) {
-      return para;
-    }
-
-    // Filter highlights that belong to this paragraph specifically
-    const paraHighlights = highlights.filter(h => h.pIdx === pIdx && h.start !== undefined && h.end !== undefined);
-
-    if (paraHighlights.length === 0) {
-      // Fallback to old string matching if there are global / old highlights that don't have pIdx
-      const globalHighlights = highlights.filter(h => h.pIdx === undefined);
-      if (globalHighlights.length > 0) {
-        return renderHighlightedText(para);
-      }
-      return para;
-    }
-
-    // Sort highlights by start offset ascending
-    const sorted = [...paraHighlights].sort((a, b) => a.start! - b.start!);
-
-    // Build the rendered elements
-    const elements: React.ReactNode[] = [];
-    let lastIdx = 0;
-
-    sorted.forEach((h, idx) => {
-      const start = h.start!;
-      const end = h.end!;
-
-      // Guard against overlapping highlights or invalid offsets
-      if (start < lastIdx || end > para.length) return;
-
-      // Add normal text before the highlight
-      if (start > lastIdx) {
-        elements.push(para.substring(lastIdx, start));
+    const getRawResult = () => {
+      if (!showHighlights || !highlights || highlights.length === 0) {
+        return para;
       }
 
-      // Add the highlight mark element
-      const colorClass = 
-        h.color === 'green' ? 'bg-emerald-300 text-black' :
-        h.color === 'pink' ? 'bg-pink-300 text-black' :
-        'bg-yellow-200 text-black';
+      // Filter highlights that belong to this paragraph specifically
+      const paraHighlights = highlights.filter(h => h.pIdx === pIdx && h.start !== undefined && h.end !== undefined);
 
-      const highlightedText = para.substring(start, end);
-      const hasNote = h.note && h.note.trim().length > 0;
+      if (paraHighlights.length === 0) {
+        // Fallback to old string matching if there are global / old highlights that don't have pIdx
+        const globalHighlights = highlights.filter(h => h.pIdx === undefined);
+        if (globalHighlights.length > 0) {
+          return renderHighlightedText(para);
+        }
+        return para;
+      }
 
-      elements.push(
-        <span key={`h-${pIdx}-${idx}`} className="relative inline">
-          <mark 
-            className={`${colorClass} px-0.5 rounded font-serif select-text cursor-pointer hover:opacity-90 transition-all duration-150 ${
-              hasNote ? 'border-b-2 border-dashed border-red-600 font-medium' : ''
-            }`}
-            title={hasNote ? "Click to view personal note" : "Click to remove highlight"}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (hasNote) {
-                setPopupPosition({ x: e.clientX, y: e.clientY + window.scrollY - 30 });
-                setActiveNoteHighlight(h);
-                setIsEditingNote(false);
-              } else {
-                handleRemoveSpecificHighlightInstance(h);
-              }
-            }}
-          >
-            {highlightedText}
-            {hasNote && (
-              <span className="inline-flex items-center justify-center ml-1 text-[10px] bg-red-600 text-white rounded-full w-4.5 h-4.5 shadow-sm align-middle font-sans font-bold select-none hover:scale-110 transition">
-                📝
-              </span>
-            )}
-          </mark>
-        </span>
-      );
+      // Sort highlights by start offset ascending
+      const sorted = [...paraHighlights].sort((a, b) => a.start! - b.start!);
 
-      lastIdx = end;
-    });
+      // Build the rendered elements
+      const elements: React.ReactNode[] = [];
+      let lastIdx = 0;
 
-    // Add remaining text of the paragraph
-    if (lastIdx < para.length) {
-      elements.push(para.substring(lastIdx));
-    }
+      sorted.forEach((h, idx) => {
+        const start = h.start!;
+        const end = h.end!;
 
-    return elements;
+        // Guard against overlapping highlights or invalid offsets
+        if (start < lastIdx || end > para.length) return;
+
+        // Add normal text before the highlight
+        if (start > lastIdx) {
+          elements.push(para.substring(lastIdx, start));
+        }
+
+        // Add the highlight mark element
+        const colorClass = 
+          h.color === 'green' ? 'bg-emerald-300 text-black' :
+          h.color === 'pink' ? 'bg-pink-300 text-black' :
+          'bg-yellow-200 text-black';
+
+        const highlightedText = para.substring(start, end);
+        const hasNote = h.note && h.note.trim().length > 0;
+
+        elements.push(
+          <span key={`h-${pIdx}-${idx}`} className="relative inline">
+            <mark 
+              className={`${colorClass} px-0.5 rounded font-serif select-text cursor-pointer hover:opacity-90 transition-all duration-150 ${
+                hasNote ? 'border-b-2 border-dashed border-red-600 font-medium' : ''
+              }`}
+              title={hasNote ? "Click to view personal note" : "Click to remove highlight"}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (hasNote) {
+                  setPopupPosition({ x: e.clientX, y: e.clientY + window.scrollY - 30 });
+                  setActiveNoteHighlight(h);
+                  setIsEditingNote(false);
+                } else {
+                  handleRemoveSpecificHighlightInstance(h);
+                }
+              }}
+            >
+              {highlightedText}
+              {hasNote && (
+                <span className="inline-flex items-center justify-center ml-1 text-[10px] bg-red-600 text-white rounded-full w-4.5 h-4.5 shadow-sm align-middle font-sans font-bold select-none hover:scale-110 transition">
+                  📝
+                </span>
+              )}
+            </mark>
+          </span>
+        );
+
+        lastIdx = end;
+      });
+
+      // Add remaining text of the paragraph
+      if (lastIdx < para.length) {
+        elements.push(para.substring(lastIdx));
+      }
+
+      return elements;
+    };
+
+    return processNodesWithInlineMarkdown(getRawResult());
   };
 
   // Format paragraph text by wrapping any saved highlighted substrings in <mark> (Fallback)
@@ -765,10 +1038,15 @@ export default function ChapterReaderTab({
     }
   }, [activeTopicIdx, currentTopic?.id]);
 
+  const onLogMinutesRef = useRef(onLogMinutes);
+  useEffect(() => {
+    onLogMinutesRef.current = onLogMinutes;
+  }, [onLogMinutes]);
+
   // Accumulate study time (1 minute intervals)
   useEffect(() => {
     const timer = setInterval(() => {
-      onLogMinutes(1);
+      onLogMinutesRef.current(1);
     }, 60000);
     return () => clearInterval(timer);
   }, []);
@@ -1170,7 +1448,7 @@ An image or PDF containing the handwritten answer draft is attached to this requ
             {chapter.topics.map((t, idx) => {
               const isActive = idx === activeTopicIdx;
               const prog = savedProgress[t.id];
-              const isCompleted = prog?.read && prog?.slides && prog?.concepts && prog?.flashcards;
+              const isCompleted = prog?.read && prog?.slides && prog?.concepts;
 
               return (
                 <button
@@ -1199,9 +1477,9 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                       {t.title}
                     </p>
                     <div className="flex items-center gap-1.5 mt-1 text-[9px] text-[var(--t3)]">
-                      <span>Slide {prog?.slides ? '✓' : '✗'}</span>
+                      <span>Slides {prog?.slides ? '✓' : '✗'}</span>
                       <span>•</span>
-                      <span>Cards {prog?.flashcards ? '✓' : '✗'}</span>
+                      <span>Concepts {prog?.concepts ? '✓' : '✗'}</span>
                     </div>
                   </div>
                 </button>
@@ -1248,9 +1526,9 @@ An image or PDF containing the handwritten answer draft is attached to this requ
               </div>
               <div className="bg-[var(--sur)] p-2 rounded-xl border border-[var(--bd)]">
                 <span className="text-sm font-bold text-[var(--gd)] font-serif">
-                  {Object.values(savedProgress).filter(p => p.flashcards).length}
+                  {Object.values(savedProgress).filter(p => p.concepts).length}
                 </span>
-                <p className="text-[9px] text-[var(--t3)]">Decks Mastered</p>
+                <p className="text-[9px] text-[var(--t3)]">Concepts Mastered</p>
               </div>
             </div>
           </div>
@@ -1296,7 +1574,6 @@ An image or PDF containing the handwritten answer draft is attached to this requ
               { id: 'read', label: '📖 Read' },
               { id: 'lesson', label: '🎯 Slides' },
               { id: 'concepts', label: '🔑 Concepts' },
-              { id: 'cards', label: '🃏 Cards' },
               { id: 'pyq', label: '📝 PYQs' },
               { id: 'mcq', label: '🧠 MCQ Drill' },
               { id: 'practice', label: '✍️ Practice' },
@@ -1727,6 +2004,38 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                       );
                     }
 
+                    let isListItem = false;
+                    let listItemContent = para;
+                    if (trimmedPara.startsWith('• ')) {
+                      isListItem = true;
+                      listItemContent = trimmedPara.substring(2).trim();
+                    } else if (trimmedPara.startsWith('- ')) {
+                      isListItem = true;
+                      listItemContent = trimmedPara.substring(2).trim();
+                    } else if (trimmedPara.startsWith('* ') && !trimmedPara.endsWith(' *')) {
+                      isListItem = true;
+                      listItemContent = trimmedPara.substring(2).trim();
+                    }
+
+                    if (isListItem) {
+                      return (
+                        <div 
+                          key={pIdx}
+                          id={`p-idx-${pIdx}`}
+                          data-paragraph-index={pIdx}
+                          className={`flex items-start gap-2 mb-2.5 pl-4 text-justify transition-all duration-500 ${flashClasses}`}
+                        >
+                          <span className="text-[var(--gd)] font-bold mt-1 shrink-0 select-none">•</span>
+                          <p 
+                            className="m-0 leading-relaxed text-[var(--t1)]" 
+                            style={{ fontSize: `${fontSize}px` }}
+                          >
+                            {renderParagraphWithHighlights(listItemContent, pIdx)}
+                          </p>
+                        </div>
+                      );
+                    }
+
                     return (
                       <p 
                         key={pIdx} 
@@ -2017,262 +2326,354 @@ An image or PDF containing the handwritten answer draft is attached to this requ
 
           {/* Tab Panel 3: Concepts */}
           {activeTab === 'concepts' && currentTopic && (
-            <div className="max-w-2xl mx-auto space-y-6 text-left">
-              {/* Formula Box Section */}
-              {currentTopic.formula_box && currentTopic.formula_box.length > 0 && (
-                <div className="space-y-3.5 mb-6 animate-fade-in">
-                  <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono block border-b border-[var(--bd)] pb-1">Quantitative Formula Box</span>
-                  <div className="grid grid-cols-1 gap-4">
-                    {currentTopic.formula_box.map((f, idx) => (
-                      <div key={idx} className="p-4 bg-[var(--ra)] border border-[var(--bd)] rounded-2xl space-y-3 shadow-xs">
-                        <h4 className="font-sans font-bold text-xs text-[var(--gd)] uppercase tracking-wide">{f.name}</h4>
-                        <div className="py-3 px-4 bg-[var(--sur)] rounded-xl border border-[var(--bd)] text-center font-mono font-bold text-sm text-[var(--t1)]">
-                          {f.formula}
-                        </div>
-                        {f.variables && Object.keys(f.variables).length > 0 && (
-                          <div className="space-y-1">
-                            <span className="text-[9px] uppercase tracking-wider text-[var(--t3)] font-mono font-bold">Variables:</span>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                              {Object.entries(f.variables).map(([key, val]) => (
-                                <div key={key} className="flex gap-1.5 font-sans">
-                                  <span className="font-mono font-bold text-[var(--gd)] shrink-0">{key}:</span>
-                                  <span className="text-[var(--t2)]">{val}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {f.example && (
-                          <p className="text-[11px] text-[var(--t2)] font-serif italic mt-1.5 border-t border-[var(--bd)]/40 pt-1.5">
-                            <strong>Example:</strong> {f.example}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <div className="max-w-2xl mx-auto space-y-6 text-left font-sans animate-fade-in">
+              <AIGeneratedSection
+                chapterId={chapter.id}
+                topicId={currentTopic.id}
+                sectionType="concepts"
+                topicTitle={currentTopic.title}
+                chapterTitle={chapter.title}
+                readContext={currentTopic.full_text || currentTopic.raw_text || ''}
+                state={state}
+                onSaveState={onSaveState}
+                sectionTitle="Core Concept Maps & UPSC Traps"
+                sectionInstruction={`Formulate a high-impact, highly analytical guide on this topic for UPSC CSE.
+Analyze the topic context and identify all the distinct, key concepts or constitutional dimensions where candidates often make mistakes or get trapped.
+Return a RAW JSON array of objects, with each object representing a distinct core concept/trap. 
+There must be at least 1 concept, and there can be multiple (up to 4) depending on the complexity and context of the topic.
 
-              {/* Key Concepts List */}
-              {currentTopic.key_concepts && currentTopic.key_concepts.length > 0 && (
-                <div className="space-y-3 animate-fade-in">
-                  <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono block border-b border-[var(--bd)] pb-1">Key Core Concepts</span>
-                  {currentTopic.key_concepts.map((concept, idx) => {
-                    const isOpen = expandedConceptIdx === idx;
+Return STRICTLY in this JSON format without any markdown code block wrappers or conversational preamble:
+[
+  {
+    "title": "Concept or Constitutional Trap Title",
+    "explanation": "Provide a concise explanation of this concept in 2-3 bullet points/sentences maximum.",
+    "upsc_trap": "Detail the specific trap, common misconception, or examiner trick UPSC uses to test candidates on this concept (2-3 lines maximum)."
+  }
+]`}
+                renderContent={(content, isLatest) => {
+                  let concepts: any[] = [];
+                  let isJson = false;
+
+                  try {
+                    let cleanedJson = content.trim();
+                    if (cleanedJson.includes('```')) {
+                      cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+                    }
+                    const parsed = JSON.parse(cleanedJson);
+                    if (Array.isArray(parsed)) {
+                      concepts = parsed;
+                      isJson = true;
+                    }
+                  } catch (e) {
+                    // Fail-safe, not JSON list
+                  }
+
+                  if (!isJson) {
+                    // Fallback to traditional layout if content isn't valid JSON list
+                    let suggestedTrap = "Pay attention to absolute qualifiers like 'only', 'all', or 'strictly' in this topic's questions.";
+                    const trickMatch = content.match(/trick/i);
+                    if (trickMatch) {
+                      suggestedTrap = "Examine statements for qualifier words and constitutional exceptions.";
+                    }
+
                     return (
-                      <div key={idx} className="border border-[var(--bd)] rounded-2xl overflow-hidden bg-[var(--sur)] transition duration-200">
-                        <button
-                          onClick={() => setExpandedConceptIdx(isOpen ? null : idx)}
-                          className="w-full text-left p-4 flex justify-between items-center hover:bg-[var(--ra)] transition"
-                        >
-                          <div className="min-w-0 pr-4">
-                            <h3 className="font-bold font-sans text-[var(--t1)]" style={{ fontSize: `${getTabFontSize('concepts', fontSize)}px` }}>{concept.concept}</h3>
-                            {concept.article && (
-                              <span className="text-[10px] font-mono text-[var(--gd)] mt-0.5 block">Article {concept.article}</span>
-                            )}
-                          </div>
-                          <span className="text-[var(--gd)] shrink-0">
-                            {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                          </span>
-                        </button>
+                      <div className="space-y-6">
+                        <div className="prose prose-sm max-w-none text-[var(--t1)] font-serif leading-relaxed dark:prose-invert">
+                          {renderFormattedMarkdown(content)}
+                        </div>
 
-                        {isOpen && (
-                          <div className="p-4 bg-[var(--ra)] border-t border-[var(--bd)] space-y-3 animate-fade-in font-sans text-xs">
-                            <p className="text-[var(--t1)] leading-relaxed font-serif" style={{ fontSize: `${getTabFontSize('concepts', fontSize)}px` }}>{concept.explanation}</p>
+                        <div className="text-[11px] text-[var(--t3)] italic bg-[var(--ra)] border border-[var(--bd)] p-3.5 rounded-2xl flex items-center gap-1.5 animate-fade-in">
+                          <span>💡 If a detailed explanation for this topic is needed, you can use the "Adjust / Factual Correct" custom prompt option above.</span>
+                        </div>
+                        
+                        <div className="border-t border-[var(--bd)]/60 pt-4 flex justify-between items-center">
+                          <button
+                            type="button"
+                            onClick={() => setShowCustomLeitner(!showCustomLeitner)}
+                            className="text-xs font-mono font-bold text-[var(--gd)] hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            ⚙️ {showCustomLeitner ? 'Hide' : 'Generate Custom Leitner'}
+                          </button>
+                        </div>
+
+                        {showCustomLeitner && isLatest && (
+                          <div className="p-5 bg-[var(--sur)] border border-[var(--gd)]/30 rounded-3xl space-y-4 animate-fade-in">
+                            <div className="flex items-center gap-2">
+                              <span className="p-1 rounded bg-[var(--gd)]/10 text-[var(--gd)] font-mono text-[9px] uppercase font-bold">Leitner Sync</span>
+                              <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add to Leitner Revision Deck</h4>
+                            </div>
                             
-                            {concept.exam_angle && (
-                              <div className="bg-[var(--gg)] border border-[var(--gd2)] p-3 rounded-xl border-l-4 border-l-[var(--gd)] space-y-1">
-                                <span className="font-mono text-[10px] font-bold text-[var(--gd)] uppercase block tracking-wider">UPSC Exam Angle</span>
-                                <p className="text-[var(--t1)] italic leading-relaxed font-serif" style={{ fontSize: `${getTabFontSize('concepts', fontSize)}px` }}>{concept.exam_angle}</p>
+                            <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
+                              Sync this custom trap card directly with your Leitner revision deck for Chapter: {chapter.title}.
+                            </p>
+                            
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Front</label>
+                                <input
+                                  type="text"
+                                  value={cardFront || `UPSC Trick: ${currentTopic.title}`}
+                                  onChange={(e) => setCardFront(e.target.value)}
+                                  placeholder="Concept or question"
+                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                />
                               </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Case Law Section */}
-              {currentTopic.case_law && currentTopic.case_law.length > 0 && (
-                <div className="space-y-3 mt-6 animate-fade-in">
-                  <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono block border-b border-[var(--bd)] pb-1">Constitutional Case Law Panel</span>
-                  {currentTopic.case_law.map((c, idx) => {
-                    const isCaseOpen = expandedCaseLawIdx === idx;
-                    return (
-                      <div key={idx} className="border border-[var(--bd)] rounded-2xl overflow-hidden bg-[var(--sur)] transition duration-200">
-                        <button
-                          onClick={() => setExpandedCaseLawIdx(isCaseOpen ? null : idx)}
-                          className="w-full text-left p-4 flex justify-between items-center hover:bg-[var(--ra)] transition"
-                        >
-                          <div className="min-w-0 pr-4">
-                            <h4 className="font-bold font-serif text-[var(--t1)] text-xs sm:text-sm">{c.case_name}</h4>
-                            <span className="text-[9px] font-mono text-[var(--gd)] mt-0.5 block">{c.court || 'Supreme Court of India'} • {c.year}</span>
-                          </div>
-                          <span className="text-[var(--gd)] shrink-0">
-                            {isCaseOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                          </span>
-                        </button>
-
-                        {isCaseOpen && (
-                          <div className="p-4 bg-[var(--ra)] border-t border-[var(--bd)] space-y-3 animate-fade-in font-sans text-[11px]">
-                            <div>
-                              <span className="font-mono text-[9px] font-bold text-[var(--t3)] uppercase block tracking-wider">Judicial Holding</span>
-                              <p className="text-[var(--t1)] leading-relaxed font-serif text-xs">{c.holding}</p>
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Back</label>
+                                <textarea
+                                  rows={2}
+                                  value={cardBack || `Trap Explanation: ${suggestedTrap}`}
+                                  onChange={(e) => setCardBack(e.target.value)}
+                                  placeholder="Detailed correct legal/policy basis"
+                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                />
+                              </div>
                             </div>
-                            {c.upsc_relevance && (
-                              <div className="bg-amber-500/5 border border-amber-500/20 p-3 rounded-xl border-l-4 border-l-amber-500 space-y-1">
-                                <span className="font-mono text-[9px] font-bold text-amber-500 uppercase block tracking-wider">UPSC Exam Relevance</span>
-                                <p className="text-[var(--t1)] italic leading-relaxed font-serif text-xs">{c.upsc_relevance}</p>
-                              </div>
-                            )}
+                            
+                            <div className="flex items-center justify-between pt-1">
+                              {showCardSuccess ? (
+                                <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-pulse">
+                                  <Check className="w-4 h-4" /> Added to Leitner Revision!
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-[var(--t3)] font-mono">Box 1 • Today's Review</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const front = cardFront || `UPSC Trick: ${currentTopic.title}`;
+                                  const back = cardBack || `Trap Explanation: ${suggestedTrap}`;
+                                  handleAddLeitnerCard(front, back);
+                                }}
+                                className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs px-4 py-2 rounded-xl hover:opacity-95 transition cursor-pointer"
+                              >
+                                Sync with LeitnerRevision
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  }
 
-              {/* Mnemonics Section */}
-              {currentTopic.mnemonics && currentTopic.mnemonics.length > 0 && (
-                <div className="space-y-3 mt-6 animate-fade-in">
-                  <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono block border-b border-[var(--bd)] pb-1">Cognitive Memory Mnemonics</span>
-                  {currentTopic.mnemonics.map((m, idx) => (
-                    <div key={idx} className="p-4 bg-[var(--ra)] border border-[var(--bd)] rounded-2xl space-y-2.5 relative overflow-hidden shadow-xs">
-                      <div className="absolute top-0 right-0 p-1.5 text-[9px] font-mono font-bold uppercase tracking-wider text-[var(--bg)] bg-[var(--gd)] rounded-bl-xl">
-                        {m.type}
+                  return (
+                    <div className="space-y-6">
+                      <div className="grid grid-cols-1 gap-6">
+                        {concepts.map((concept: any, idx: number) => {
+                          const isAdded = !!addedConcepts[concept.title];
+                          return (
+                            <div key={idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4 shadow-xs animate-fade-in text-left">
+                              <div className="flex justify-between items-center border-b border-[var(--bd)]/10 pb-2">
+                                <span className="text-[10px] font-mono text-[var(--t3)] font-bold uppercase tracking-wider">Concept {idx + 1} of {concepts.length}</span>
+                                <span className="text-[10px] font-mono bg-[var(--gd)]/10 text-[var(--gd)] px-2 py-0.5 rounded-full font-bold">GS Core</span>
+                              </div>
+                              <h4 className="font-sans font-bold text-sm text-[var(--t1)]">{concept.title}</h4>
+                              
+                              <div className="space-y-3">
+                                <div>
+                                  <span className="text-[9px] font-mono text-[var(--t3)] uppercase font-bold block mb-1">Explanation:</span>
+                                  <div className="text-xs text-[var(--t2)] font-serif leading-relaxed space-y-1">
+                                    {renderFormattedMarkdown(concept.explanation)}
+                                  </div>
+                                </div>
+                                
+                                <div className="bg-amber-500/5 border border-amber-500/10 p-3.5 rounded-xl">
+                                  <span className="text-[9px] font-mono text-amber-500 uppercase font-bold block mb-1">⚠️ UPSC Trap & examiner angle:</span>
+                                  <p className="text-xs text-[var(--t1)] font-serif leading-relaxed">
+                                    {concept.upsc_trap}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {isLatest && (
+                                <div className="flex justify-end pt-1">
+                                  {isAdded ? (
+                                    <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-fade-in bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
+                                      <Check className="w-3.5 h-3.5" /> Added to Leitner Deck!
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleAddLeitnerCard(
+                                          `UPSC Concept Trap: ${concept.title}`,
+                                          `Concept Explanation:\n${concept.explanation}\n\nUPSC Trap & Exam Angle:\n${concept.upsc_trap}`
+                                        );
+                                        setAddedConcepts(prev => ({ ...prev, [concept.title]: true }));
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
+                                    >
+                                      <Sparkles className="w-3 h-3" />
+                                      <span>Add to Leitner Revision</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                      <h4 className="font-sans font-bold text-xs text-[var(--t1)] tracking-wide pr-14">{m.title}</h4>
-                      <div className="py-2.5 px-4 bg-[var(--sur)] rounded-xl border border-[var(--bd)] text-center font-mono font-bold text-base text-[var(--gd)] tracking-widest uppercase">
-                        {m.content}
-                      </div>
-                      <p className="text-[11px] text-[var(--t2)] font-serif leading-relaxed pt-1.5 border-t border-[var(--bd)]/40">
-                        <strong>Covers:</strong> {m.covers}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
 
-              {/* General Empty State Warning */}
-              {(!currentTopic.key_concepts || currentTopic.key_concepts.length === 0) &&
-               (!currentTopic.formula_box || currentTopic.formula_box.length === 0) &&
-               (!currentTopic.case_law || currentTopic.case_law.length === 0) &&
-               (!currentTopic.mnemonics || currentTopic.mnemonics.length === 0) && (
-                <div className="text-center py-12 text-[var(--t3)]">No concepts, formula boxes, case law, or mnemonics catalogued for this topic yet.</div>
-              )}
-
-              {/* Mark as read button */}
-              <div className="pt-6 text-center font-sans">
-                <button
-                  onClick={() => updateProgress({ concepts: true })}
-                  className="bg-[var(--gd)] text-[var(--bg)] px-5 py-2 rounded-full text-xs font-bold uppercase tracking-wider hover:opacity-95 cursor-pointer"
-                >
-                  ✓ Mastery Verified
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Tab Panel 4: Cards */}
-          {activeTab === 'cards' && (
-            <div className="max-w-md mx-auto space-y-6 font-sans">
-              {currentTopic.flashcards && currentTopic.flashcards.length > 0 ? (
-                <div>
-                  {flashcardIdx < currentTopic.flashcards.length ? (
-                    <div className="space-y-4 text-center">
-                      <div className="flex justify-between items-center text-xs text-[var(--t3)] px-2">
-                        <span>Card {flashcardIdx + 1} of {currentTopic.flashcards.length}</span>
-                        <span>Spaced Memory Schedule</span>
+                      <div className="border-t border-[var(--bd)]/60 pt-4 flex justify-between items-center">
+                        <button
+                          type="button"
+                          onClick={() => setShowCustomLeitner(!showCustomLeitner)}
+                          className="text-xs font-mono font-bold text-[var(--gd)] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          ⚙️ {showCustomLeitner ? 'Hide' : 'Generate Custom Leitner'}
+                        </button>
                       </div>
 
-                      {/* Tactile Flapping Card */}
-                      <div 
-                        onClick={() => setIsFlipped(!isFlipped)}
-                        className={`h-64 rounded-3xl p-6 border-2 flex flex-col justify-between cursor-pointer transition-all duration-300 shadow-md ${
-                          isFlipped 
-                            ? 'bg-[var(--sur)] border-[var(--gd)] rotate-y-180' 
-                            : 'bg-[var(--ra)] border-[var(--bd)] hover:border-[var(--gd2)]'
-                        }`}
-                      >
-                        <span className="text-[9px] uppercase tracking-wider text-[var(--t3)] font-mono block text-left">
-                          {isFlipped ? 'RECALL VERIFICATION (Back)' : 'ACTIVE RECALL (Front)'}
-                        </span>
-
-                        <div className="flex-1 flex items-center justify-center py-4">
-                          <p className="text-sm font-serif font-bold text-[var(--t1)] leading-relaxed" style={{ fontSize: `${getTabFontSize('cards', fontSize)}px` }}>
-                            {isFlipped ? currentTopic.flashcards[flashcardIdx].back : currentTopic.flashcards[flashcardIdx].front}
+                      {showCustomLeitner && isLatest && (
+                        <div className="p-5 bg-[var(--sur)] border border-[var(--gd)]/30 rounded-3xl space-y-4 animate-fade-in">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1 rounded bg-[var(--gd)]/10 text-[var(--gd)] font-mono text-[9px] uppercase font-bold">Leitner Sync</span>
+                            <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add Custom Leitner Card</h4>
+                          </div>
+                          
+                          <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
+                            Fill in your own custom fields to sync this topic card directly with your Leitner revision deck for Chapter: {chapter.title}.
                           </p>
-                        </div>
-
-                        <span className="text-[9px] font-mono text-[var(--t3)] text-right">
-                          Tap to {isFlipped ? 'see question' : 'flip answer'}
-                        </span>
-                      </div>
-
-                      {/* Flashcard rate controls */}
-                      {isFlipped && (
-                        <div className="flex gap-3 justify-center pt-2 animate-fade-in">
-                          <button
-                            onClick={() => rateCard(false)}
-                            className="bg-[var(--er)] text-white font-bold text-xs uppercase px-5 py-2.5 rounded-2xl hover:opacity-90 flex-1"
-                          >
-                            Hard (Missed)
-                          </button>
-                          <button
-                            onClick={() => rateCard(true)}
-                            className="bg-[var(--ok)] text-white font-bold text-xs uppercase px-5 py-2.5 rounded-2xl hover:opacity-90 flex-1"
-                          >
-                            Easy (Got It)
-                          </button>
+                          
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Front</label>
+                              <input
+                                type="text"
+                                value={cardFront}
+                                onChange={(e) => setCardFront(e.target.value)}
+                                placeholder={`e.g., UPSC Trick on ${currentTopic.title}`}
+                                className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Back</label>
+                              <textarea
+                                rows={2}
+                                value={cardBack}
+                                onChange={(e) => setCardBack(e.target.value)}
+                                placeholder="Detailed correct legal/policy basis"
+                                className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          
+                          <div className="flex items-center justify-between pt-1">
+                            {showCardSuccess ? (
+                              <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-pulse">
+                                <Check className="w-4 h-4" /> Added successfully!
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[var(--t3)] font-mono">Box 1 • Today's Review</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const front = cardFront || `UPSC Concept: ${currentTopic.title}`;
+                                const back = cardBack || `Custom detail description`;
+                                handleAddLeitnerCard(front, back);
+                                setCardFront('');
+                                setCardBack('');
+                              }}
+                              className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs px-4 py-2 rounded-xl hover:opacity-95 transition cursor-pointer"
+                            >
+                              Sync custom card
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
-                  ) : (
-                    <div className="bg-[var(--sur)] border border-[var(--bd)] rounded-3xl p-8 text-center space-y-4 animate-fade-in">
-                      <Award className="w-12 h-12 text-[var(--gd)] mx-auto animate-bounce" />
-                      <h3 className="font-bold text-sm text-[var(--t1)]">Subtopic Flashcards Mastered!</h3>
-                      <p className="text-xs text-[var(--t3)]">
-                        You have reviewed all {currentTopic.flashcards.length} flashcards in this deck. Your performance is synced with the Leitner revision cabinet.
-                      </p>
-                      <div className="bg-[var(--ra)] p-3 rounded-2xl text-xs font-mono">
-                        Session Score: <strong className="text-[var(--gd)]">{cardsCorrect} / {cardsTotal}</strong> ({cardsTotal > 0 ? Math.round((cardsCorrect / cardsTotal) * 100) : 0}%)
-                      </div>
-                      <button
-                        onClick={() => {
-                          setFlashcardIdx(0);
-                          setIsFlipped(false);
-                          setCardsCorrect(0);
-                          setCardsTotal(0);
-                        }}
-                        className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs uppercase px-5 py-2 rounded-xl"
-                      >
-                        Review Deck Again
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="text-center py-12 text-[var(--t3)]">No flashcards configured for this subtopic.</div>
-              )}
+                  );
+                }}
+              />
             </div>
           )}
 
           {/* Tab Panel 5: PYQs */}
-          {activeTab === 'pyq' && (
-            <div className="max-w-2xl mx-auto space-y-6 text-left">
-              <div className="flex justify-between items-center border-b border-[var(--bd)] pb-3">
-                <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono">Previous Year Solved Questions</span>
-                <span className="text-[9px] font-mono bg-[var(--ra)] border border-[var(--bd)] text-[var(--t2)] px-2 py-0.5 rounded-full">
-                  Prelims Core
-                </span>
-              </div>
+          {activeTab === 'pyq' && (() => {
+            const resolvedList: any[] = [];
+            
+            // Try from currentTopic.pyqs first
+            if (currentTopic.pyqs && currentTopic.pyqs.length > 0) {
+              currentTopic.pyqs.forEach(q => {
+                const anyQ = q as any;
+                resolvedList.push({
+                  id: anyQ.id,
+                  year: anyQ.year,
+                  question: anyQ.question,
+                  options: Array.isArray(anyQ.options) ? anyQ.options : [
+                    anyQ.options.a || '',
+                    anyQ.options.b || '',
+                    anyQ.options.c || '',
+                    anyQ.options.d || ''
+                  ],
+                  answer: String(anyQ.answer || anyQ.correct_option || '').toUpperCase(),
+                  explanation: anyQ.explanation || anyQ.answer_explanation || 'No explanation provided.'
+                });
+              });
+            }
+            
+            // Try from currentTopic.pyq_ids next, making sure we don't duplicate
+            if (currentTopic.pyq_ids && currentTopic.pyq_ids.length > 0) {
+              currentTopic.pyq_ids.forEach((qid, pIdx) => {
+                if (!resolvedList.some(r => r.id === qid)) {
+                  const q = resolvePYQ(qid, pIdx, customPyqs);
+                  if (q) {
+                    resolvedList.push(q);
+                  }
+                }
+              });
+            }
 
-              {currentTopic.pyqs && currentTopic.pyqs.length > 0 ? (
+            // If resolved list is empty, show the fallback message
+            if (resolvedList.length === 0) {
+              return (
+                <div className="max-w-2xl mx-auto space-y-6 text-left animate-fade-in">
+                  <div className="flex justify-between items-center border-b border-[var(--bd)] pb-3">
+                    <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono">Previous Year Solved Questions</span>
+                    <span className="text-[9px] font-mono bg-[var(--ra)] border border-[var(--bd)] text-[var(--t2)] px-2 py-0.5 rounded-full">
+                      Prelims Core
+                    </span>
+                  </div>
+                  <div className="bg-[var(--ra)] border border-[var(--bd)] p-6 rounded-2xl text-center space-y-4 font-sans">
+                    <Sparkles className="w-8 h-8 text-[var(--gd)] mx-auto animate-pulse" />
+                    <h4 className="font-bold text-xs text-[var(--t1)]">Sync Previous Year Solved Questions (PYQs)</h4>
+                    <p className="text-[11px] text-[var(--t3)] max-w-sm mx-auto leading-relaxed">
+                      Automatically retrieve, match, or synthetically formulate real UPSC Prelims PYQs specific to "{currentTopic.title}" using Gemini.
+                    </p>
+                    <button
+                      onClick={handleMatchPYQs}
+                      disabled={matchingPyqLoading}
+                      className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs uppercase px-5 py-2.5 rounded-xl transition hover:opacity-90 inline-flex items-center gap-2 cursor-pointer animate-fade-in"
+                    >
+                      {matchingPyqLoading ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          Analyzing & Syncing PYQs...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Match & Generate PYQs
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div className="max-w-2xl mx-auto space-y-6 text-left animate-fade-in">
+                <div className="flex justify-between items-center border-b border-[var(--bd)] pb-3">
+                  <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono">Previous Year Solved Questions</span>
+                  <span className="text-[9px] font-mono bg-[var(--ra)] border border-[var(--bd)] text-[var(--t2)] px-2 py-0.5 rounded-full">
+                    Prelims Core
+                  </span>
+                </div>
+
                 <div className="space-y-6">
-                  {currentTopic.pyqs.map((q, pIdx) => {
+                  {resolvedList.map((q, pIdx) => {
                     const selected = pyqAnswers[q.id];
 
                     return (
@@ -2288,7 +2689,7 @@ An image or PDF containing the handwritten answer draft is attached to this requ
 
                         {/* Options */}
                         <div className="space-y-2 font-sans">
-                          {q.options.map((opt, oIdx) => {
+                          {q.options.map((opt: string, oIdx: number) => {
                             const optionChar = String.fromCharCode(65 + oIdx);
                             const isSelected = selected === optionChar;
                             const isCorrect = optionChar === q.answer;
@@ -2309,74 +2710,7 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                               <button
                                 key={oIdx}
                                 disabled={!!selected}
-                                onClick={() => {
-                                  const updated = { ...pyqAnswers, [q.id]: optionChar };
-                                  setPyqAnswers(updated);
-                                  updateProgress({ pyq: updated });
-                                }}
-                                className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition ${borderClass}`}
-                              >
-                                <span className="flex-1 pr-3" style={{ fontSize: `${getTabFontSize('pyq', fontSize)}px` }}>
-                                  <strong className="mr-1.5 font-mono">{optionChar}.</strong> {opt}
-                                </span>
-                                {icon && <span className="font-mono font-bold text-sm shrink-0">{icon}</span>}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Explanation */}
-                        {selected && (
-                          <div className="p-4 bg-[var(--ra)] rounded-xl text-xs space-y-1.5 animate-fade-in border-l-2 border-l-[var(--gd)]">
-                            <span className="font-mono font-bold text-[var(--gd)] text-[10px] uppercase block tracking-wider">Answer Key & Explanation:</span>
-                            <p className="text-[var(--t1)] font-serif leading-relaxed" style={{ fontSize: `${getTabFontSize('pyq', fontSize)}px` }}>{(q as any).answer_explanation || (q as any).explanation || 'No explanation provided.'}</p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : currentTopic.pyq_ids && currentTopic.pyq_ids.length > 0 ? (
-                <div className="space-y-6">
-                  {currentTopic.pyq_ids.map((qid, pIdx) => {
-                    const q = resolvePYQ(qid, pIdx);
-                    if (!q) return null;
-                    const selected = pyqAnswers[q.id];
-
-                    return (
-                      <div key={q.id} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4">
-                        <div className="flex justify-between items-center text-[10px] font-mono text-[var(--t3)] border-b border-[var(--bd)]/10 pb-1.5">
-                          <span>QUESTION #{pIdx + 1}</span>
-                          <span className="text-[var(--gd)] font-bold">UPSC PRELIMS</span>
-                        </div>
-                        
-                        <p className="font-serif leading-relaxed text-[var(--t1)] whitespace-pre-line" style={{ fontSize: `${getTabFontSize('pyq', fontSize)}px` }}>
-                          {q.question}
-                        </p>
-
-                        {/* Options */}
-                        <div className="space-y-2 font-sans">
-                          {q.options.map((opt, oIdx) => {
-                            const optionChar = String.fromCharCode(65 + oIdx);
-                            const isSelected = selected === optionChar;
-                            const isCorrect = optionChar === q.answer;
-                            
-                            let borderClass = "border-[var(--bd)] hover:bg-[var(--ra)] text-[var(--t1)]";
-                            let icon = null;
-                            if (selected) {
-                              if (isCorrect) {
-                                borderClass = "border-[var(--ok)] bg-emerald-500/10 text-[var(--ok)]";
-                                icon = "✓";
-                              } else if (isSelected) {
-                                borderClass = "border-[var(--er)] bg-red-500/10 text-[var(--er)]";
-                                icon = "✗";
-                              }
-                            }
-
-                            return (
-                              <button
-                                key={oIdx}
-                                disabled={!!selected}
+                                id={`pyq-opt-${q.id}-${optionChar}`}
                                 onClick={() => {
                                   const updated = { ...pyqAnswers, [q.id]: optionChar };
                                   setPyqAnswers(updated);
@@ -2404,112 +2738,291 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                     );
                   })}
                 </div>
-              ) : (
-                <div className="text-center py-12 text-[var(--t3)]">No PYQ logs connected to this subtopic yet.</div>
-              )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {/* Tab Panel 6: MCQ Generator */}
-          {activeTab === 'mcq' && (
-            <div className="max-w-2xl mx-auto space-y-6 text-left font-sans">
-              {mcqLoading ? (
-                /* Dynamic UPSC load progress state */
-                <div className="text-center py-16 space-y-6">
-                  <div className="relative w-16 h-16 mx-auto">
-                    {/* Ring spinning */}
-                    <div className="absolute inset-0 rounded-full border-4 border-[var(--bd)]" />
-                    <div className="absolute inset-0 rounded-full border-4 border-t-[var(--gd)] animate-spin" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="font-mono font-bold text-[var(--gd)] text-xs uppercase tracking-wider animate-pulse">
-                      {mcqLoadingStatus}
-                    </h3>
-                    <p className="text-[10px] text-[var(--t3)]">Connecting to secure direct Gemini 3.5 Flash server...</p>
-                  </div>
-                </div>
-              ) : generatedMCQs.length > 0 ? (
+          {activeTab === 'mcq' && currentTopic && (
+            <div className="max-w-2xl mx-auto space-y-6 text-left font-sans animate-fade-in">
+              {/* MCQ Source Selector */}
+              <div className="flex bg-[var(--ra)] border border-[var(--bd)] p-1 rounded-2xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setMcqSource('ai')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${mcqSource === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'}`}
+                >
+                  🔮 AI-Generated MCQs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMcqSource('json')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${mcqSource === 'json' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'}`}
+                >
+                  📁 JSON-Populated MCQs {currentTopic.mcqs && currentTopic.mcqs.length > 0 ? `(${currentTopic.mcqs.length})` : '(0)'}
+                </button>
+              </div>
+
+              {mcqSource === 'ai' && (
                 <div className="space-y-6 animate-fade-in">
-                  <div className="flex justify-between items-center border-b border-[var(--bd)] pb-3">
-                    <span className="text-[10px] font-mono uppercase text-[var(--t3)]">Interactive On-The-Fly Drill</span>
-                    <button 
-                      onClick={generateDynamicMCQs}
-                      className="text-xs font-mono text-[var(--gd)] border border-[var(--gd)] rounded-full px-3 py-1 bg-[var(--ra)] hover:bg-[var(--gd)] hover:text-[var(--bg)] transition"
-                    >
-                      Regenerate
-                    </button>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between bg-[var(--ra)] p-4 rounded-2xl border border-[var(--bd)] gap-3">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-[var(--t3)] block">Question Count Slider</span>
+                      <p className="text-xs text-[var(--t1)] font-bold">Select amount of statements to formulate:</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={1}
+                        max={16}
+                        value={mcqCount}
+                        onChange={(e) => setMcqCount(Number(e.target.value))}
+                        className="w-32 accent-[var(--gd)] h-1 bg-[var(--bd)] rounded-lg appearance-none cursor-pointer"
+                      />
+                      <span className="font-mono text-xs font-bold bg-[var(--gd)]/20 text-[var(--gd)] px-2.5 py-1 rounded-lg">
+                        {mcqCount} MCQs
+                      </span>
+                    </div>
                   </div>
 
-                  {generatedMCQs.map((q, idx) => {
-                    const selected = mcqAnswers[q.id];
-                    return (
-                      <div key={q.id} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4">
-                        <span className="text-[10px] font-mono text-[var(--t3)] block">QUESTION {idx + 1} of {generatedMCQs.length}</span>
-                        <p className="font-serif leading-relaxed text-[var(--t1)] whitespace-pre-line" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>{q.question}</p>
+                  <AIGeneratedSection
+                    chapterId={chapter.id}
+                    topicId={currentTopic.id}
+                    sectionType={`mcqs_${mcqCount}`}
+                    topicTitle={currentTopic.title}
+                    chapterTitle={chapter.title}
+                    readContext={currentTopic.full_text || currentTopic.raw_text || ''}
+                    state={state}
+                    onSaveState={onSaveState}
+                    sectionTitle="AI UPSC Prelims Statement Drill"
+                    sectionInstruction={`Formulate exactly ${mcqCount} highly analytical, multi-statement UPSC CSE Prelims style multiple choice questions on this topic.
+Every question must contain:
+- Challenging multi-statement UPSC Prelims core structure
+- Exactly 4 options (A, B, C, D)
+- A single correct answer (A, B, C, or D)
+- A detailed academic explanation of why that option is correct and why other options are incorrect.
 
-                        <div className="space-y-2">
-                          {q.options.map((opt, oIdx) => {
-                            const optChar = String.fromCharCode(65 + oIdx);
-                            const isSelected = selected === optChar;
-                            const isCorrect = optChar === q.answer;
+Conform strictly to this JSON representation (output ONLY raw valid JSON, no markdown wrap, code fences, or text preface):
+[
+  {
+    "id": "mcq-gen-${currentTopic.id}-${mcqCount}-1",
+    "question": "Question statement text here...",
+    "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
+    "answer": "A",
+    "explanation": "Explanation statement text here..."
+  }
+]`}
+                    renderContent={(content, isLatest) => {
+                      let questions: any[] = [];
+                      try {
+                        let cleanedJson = content.trim();
+                        if (cleanedJson.includes('```')) {
+                          cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+                        }
+                        questions = JSON.parse(cleanedJson);
+                      } catch (e) {
+                        return (
+                          <div className="bg-amber-500/10 border border-amber-500/20 p-5 rounded-3xl text-xs space-y-3">
+                            <p className="font-semibold text-amber-500">Parsing AI response as MCQ JSON failed. Let's try to parse manually or regenerate.</p>
+                            <p className="text-[10px] text-[var(--t2)] font-mono whitespace-pre-wrap">{content}</p>
+                          </div>
+                        );
+                      }
 
-                            let optionStyle = "border-[var(--bd)] hover:bg-[var(--ra)] text-[var(--t1)]";
-                            let checkIcon = null;
-                            if (selected) {
-                              if (isCorrect) {
-                                optionStyle = "border-[var(--ok)] bg-emerald-500/10 text-[var(--ok)]";
-                                checkIcon = "✓";
-                              } else if (isSelected) {
-                                optionStyle = "border-[var(--er)] bg-red-500/10 text-[var(--er)]";
-                                checkIcon = "✗";
-                              }
-                            }
-
+                      return (
+                        <div className="space-y-6 animate-fade-in">
+                          {questions.map((q: any, idx: number) => {
+                            const selected = mcqAnswers[q.id];
                             return (
-                              <button
-                                key={oIdx}
-                                disabled={!!selected}
-                                onClick={() => setMcqAnswers(prev => ({ ...prev, [q.id]: optChar }))}
-                                className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition ${optionStyle}`}
-                              >
-                                <span style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}><strong className="mr-1">{optChar}.</strong> {opt}</span>
-                                {checkIcon && <span className="font-bold">{checkIcon}</span>}
-                              </button>
+                              <div key={q.id || idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4">
+                                <span className="text-[10px] font-mono text-[var(--t3)] block">QUESTION {idx + 1} of {questions.length}</span>
+                                <p className="font-serif leading-relaxed text-[var(--t1)] whitespace-pre-line" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>
+                                  {q.question}
+                                </p>
+
+                                <div className="space-y-2">
+                                  {q.options.map((opt: string, oIdx: number) => {
+                                    const optChar = String.fromCharCode(65 + oIdx);
+                                    const isSelected = selected === optChar;
+                                    const isCorrect = optChar === q.answer;
+
+                                    let optionStyle = "border-[var(--bd)] hover:bg-[var(--ra)] text-[var(--t1)]";
+                                    let checkIcon = null;
+                                    if (selected) {
+                                      if (isCorrect) {
+                                        optionStyle = "border-[var(--ok)] bg-emerald-500/10 text-[var(--ok)]";
+                                        checkIcon = "✓";
+                                      } else if (isSelected) {
+                                        optionStyle = "border-[var(--er)] bg-red-500/10 text-[var(--er)]";
+                                        checkIcon = "✗";
+                                      }
+                                    }
+
+                                    return (
+                                      <button
+                                        key={oIdx}
+                                        disabled={!!selected}
+                                        onClick={() => {
+                                          setMcqAnswers(prev => ({ ...prev, [q.id]: optChar }));
+                                          if (optChar !== q.answer) {
+                                            handleIncorrectMcqLeitner(q, optChar);
+                                          }
+                                        }}
+                                        className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition ${optionStyle}`}
+                                      >
+                                        <span style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>
+                                          <strong className="mr-1">{optChar}.</strong> {opt}
+                                        </span>
+                                        {checkIcon && <span className="font-bold">{checkIcon}</span>}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {selected && (
+                                  <div className="bg-[var(--ra)] border border-[var(--bd)] p-4 rounded-xl text-xs space-y-2 animate-fade-in text-left">
+                                    <span className="font-mono text-[var(--gd)] font-bold text-[10px] uppercase block">Explanation:</span>
+                                    <p className="text-[var(--t1)] font-serif leading-relaxed" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>{q.explanation}</p>
+                                    
+                                    {selected === q.answer ? (
+                                      <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
+                                        <span className="text-[10px] text-emerald-600 font-mono flex items-center gap-1 font-bold">
+                                          ✓ Correct Answer Selected!
+                                        </span>
+                                        {addedMcqToLeitner.has(q.id) ? (
+                                          <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                            ✓ Added to Leitner Cards
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleIncorrectMcqLeitner(q, selected, true)}
+                                            className="px-2.5 py-1 bg-brand-navy hover:bg-brand-navy/90 text-brand-gold hover:text-brand-gold/90 font-bold text-[10px] rounded-lg transition cursor-pointer border border-brand-gold/20 flex items-center gap-1 shadow-sm"
+                                          >
+                                            <span>+ Add concept to Leitner</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
+                                        <span className="text-[10px] text-red-500 font-mono flex items-center gap-1 font-bold">
+                                          ⚠️ Incorrect!
+                                        </span>
+                                        <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                          ✓ Added to Leitner Cards
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             );
                           })}
                         </div>
-
-                        {selected && (
-                          <div className="bg-[var(--ra)] border border-[var(--bd)] p-4 rounded-xl text-xs space-y-1 animate-fade-in">
-                            <span className="font-mono text-[var(--gd)] font-bold text-[10px] uppercase block">Explanation:</span>
-                            <p className="text-[var(--t1)] font-serif leading-relaxed" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>{q.explanation}</p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    }}
+                  />
                 </div>
-              ) : (
-                <div className="bg-[var(--sur)] border border-[var(--bd)] rounded-3xl p-8 text-center space-y-4">
-                  <BrainCircuit className="w-12 h-12 text-[var(--gd)] mx-auto" />
-                  <h3 className="font-bold text-sm text-[var(--t1)]">AI UPSC Prelims MCQ Generator</h3>
-                  <p className="text-xs text-[var(--t3)] leading-relaxed max-w-md mx-auto">
-                    Summon fresh, highly analytical multiple choice statement queries aligned with the latest syllabus directives. Requires an active Gemini key.
-                  </p>
-                  <div className="flex gap-2 justify-center pt-2">
-                    <button 
-                      onClick={generateDynamicMCQs}
-                      className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs uppercase px-5 py-2.5 rounded-xl hover:opacity-90 transition"
-                    >
-                      Generate 5 MCQs on-the-fly
-                    </button>
-                    <button 
-                      onClick={() => setGeneratedMCQs(DEFAULT_OFFLINE_MCQS['t01'])}
-                      className="bg-[var(--ra)] border border-[var(--bd)] text-[var(--t2)] font-bold text-xs uppercase px-4 py-2.5 rounded-xl"
-                    >
-                      Run 2 Demo Offline MCQs
-                    </button>
-                  </div>
+              )}
+
+              {mcqSource === 'json' && (
+                <div className="space-y-6 animate-fade-in">
+                  {currentTopic.mcqs && currentTopic.mcqs.length > 0 ? (
+                    currentTopic.mcqs.map((q, idx) => {
+                      const selected = mcqAnswers[q.id];
+                      return (
+                        <div key={q.id || idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4">
+                          <span className="text-[10px] font-mono text-[var(--t3)] block">QUESTION {idx + 1} of {currentTopic.mcqs?.length}</span>
+                          <p className="font-serif leading-relaxed text-[var(--t1)] whitespace-pre-line" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>
+                            {q.question}
+                          </p>
+
+                          <div className="space-y-2">
+                            {q.options.map((opt: string, oIdx: number) => {
+                              const optChar = String.fromCharCode(65 + oIdx);
+                              const isSelected = selected === optChar;
+                              const isCorrect = optChar === q.answer;
+
+                              let optionStyle = "border-[var(--bd)] hover:bg-[var(--ra)] text-[var(--t1)]";
+                              let checkIcon = null;
+                              if (selected) {
+                                if (isCorrect) {
+                                  optionStyle = "border-[var(--ok)] bg-emerald-500/10 text-[var(--ok)]";
+                                  checkIcon = "✓";
+                                } else if (isSelected) {
+                                  optionStyle = "border-[var(--er)] bg-red-500/10 text-[var(--er)]";
+                                  checkIcon = "✗";
+                                }
+                              }
+
+                              return (
+                                <button
+                                  key={oIdx}
+                                  disabled={!!selected}
+                                  onClick={() => {
+                                    setMcqAnswers(prev => ({ ...prev, [q.id]: optChar }));
+                                    if (optChar !== q.answer) {
+                                      handleIncorrectMcqLeitner(q, optChar);
+                                    }
+                                  }}
+                                  className={`w-full text-left p-3 rounded-xl border flex items-center justify-between transition ${optionStyle}`}
+                                >
+                                  <span style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>
+                                    <strong className="mr-1">{optChar}.</strong> {opt}
+                                  </span>
+                                  {checkIcon && <span className="font-bold">{checkIcon}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {selected && (
+                            <div className="bg-[var(--ra)] border border-[var(--bd)] p-4 rounded-xl text-xs space-y-2 animate-fade-in text-left">
+                              <span className="font-mono text-[var(--gd)] font-bold text-[10px] uppercase block">Explanation:</span>
+                              <p className="text-[var(--t1)] font-serif leading-relaxed" style={{ fontSize: `${getTabFontSize('mcq', fontSize)}px` }}>{q.explanation}</p>
+                              
+                              {selected === q.answer ? (
+                                <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
+                                  <span className="text-[10px] text-emerald-600 font-mono flex items-center gap-1 font-bold">
+                                    ✓ Correct Answer Selected!
+                                  </span>
+                                  {addedMcqToLeitner.has(q.id) ? (
+                                    <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                      ✓ Added to Leitner Cards
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleIncorrectMcqLeitner(q, selected, true)}
+                                      className="px-2.5 py-1 bg-brand-navy hover:bg-brand-navy/90 text-brand-gold hover:text-brand-gold/90 font-bold text-[10px] rounded-lg transition cursor-pointer border border-brand-gold/20 flex items-center gap-1 shadow-sm"
+                                    >
+                                      <span>+ Add concept to Leitner</span>
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
+                                  <span className="text-[10px] text-red-500 font-mono flex items-center gap-1 font-bold">
+                                    ⚠️ Incorrect!
+                                  </span>
+                                  <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                    ✓ Added to Leitner Cards
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="py-12 px-4 bg-[var(--sur)] border border-dashed border-[var(--bd)] rounded-3xl text-center space-y-3">
+                      <p className="text-sm text-[var(--t2)] font-bold">No JSON-populated MCQs exist for this topic.</p>
+                      <p className="text-xs text-[var(--t3)] leading-relaxed max-w-sm mx-auto">
+                        To study custom questions here, upload a chapter JSON containing an <code>mcqs</code> array for this topic section via the <strong>Import Center</strong>, or choose the <strong>AI-Generated MCQs</strong> option above to generate on-the-fly statement drills.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2912,54 +3425,25 @@ An image or PDF containing the handwritten answer draft is attached to this requ
           )}
 
           {/* Tab Panel 8: Current Affairs */}
-          {activeTab === 'ca' && (
-            <div className="max-w-2xl mx-auto space-y-6 text-left">
-              <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono block">Dynamic Current Affairs & Analysis</span>
-
-              <div className="bg-[var(--sur)] border border-[var(--bd)] p-5 rounded-2xl space-y-3">
-                <h3 className="font-bold text-xs text-[var(--t1)]">Static Current Connections:</h3>
-                {currentTopic.ca_angles && currentTopic.ca_angles.length > 0 ? (
-                  <ul className="list-disc pl-5 text-xs text-[var(--t2)] font-serif leading-relaxed space-y-2" style={{ fontSize: `${getTabFontSize('ca', fontSize)}px` }}>
-                    {currentTopic.ca_angles.map((ang, idx) => (
-                      <li key={idx}>{ang}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="italic text-xs text-[var(--t3)]">No current affairs registered yet.</p>
-                )}
-              </div>
-
-              {/* Sync with AI button */}
-              <div className="bg-[var(--ra)] border border-[var(--bd)] p-5 rounded-2xl text-center space-y-3 font-sans">
-                <Globe className="w-8 h-8 text-[var(--gd)] mx-auto animate-pulse" />
-                <h4 className="font-bold text-xs text-[var(--t1)]">Sync with Recent Supreme Court Cases & Acts</h4>
-                <p className="text-[11px] text-[var(--t3)] max-w-md mx-auto">
-                  Fetch current affairs, legislative developments, or supreme court bench judgments over the past 12-24 months related specifically to this topic.
-                </p>
-                <button
-                  onClick={fetchCACurrent}
-                  disabled={caLoading}
-                  className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs uppercase px-5 py-2.5 rounded-xl transition hover:opacity-90"
-                >
-                  {caLoading ? (
-                    <span className="flex items-center gap-1.5 justify-center">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Syncing database...
-                    </span>
-                  ) : (
-                    "Fetch Recent Updates with AI"
-                  )}
-                </button>
-              </div>
-
-              {caUpdates && (
-                <div className="bg-[var(--sur)] border border-[var(--bd)] p-5 rounded-2xl animate-fade-in border-l-4 border-l-[var(--gd)] text-xs text-left">
-                  <span className="font-mono text-[var(--gd)] font-bold text-[10px] uppercase block tracking-wider mb-2">Synced Current Updates:</span>
-                  <div className="text-[var(--t1)] font-serif whitespace-pre-line leading-relaxed prose prose-invert" style={{ fontSize: `${getTabFontSize('ca', fontSize)}px` }}>
-                    {caUpdates}
+          {activeTab === 'ca' && currentTopic && (
+            <div className="max-w-2xl mx-auto space-y-6 text-left font-sans">
+              <AIGeneratedSection
+                chapterId={chapter.id}
+                topicId={currentTopic.id}
+                sectionType="ca"
+                topicTitle={currentTopic.title}
+                chapterTitle={chapter.title}
+                readContext={currentTopic.full_text || currentTopic.raw_text || ''}
+                state={state}
+                onSaveState={onSaveState}
+                sectionTitle="Current Affairs & Judicial Updates"
+                sectionInstruction="Identify and analyze recent Supreme Court of India judgments, legislative amendments, policy initiatives, and current affairs from the past 12-24 months directly related to this topic. Cross-reference this with the newspaper mapper articles and synthesize a highly relevant analytical brief for GS-II."
+                renderContent={(content) => (
+                  <div className="prose prose-sm max-w-none text-[var(--t1)] font-serif leading-relaxed dark:prose-invert">
+                    {renderFormattedMarkdown(content)}
                   </div>
-                </div>
-              )}
+                )}
+              />
             </div>
           )}
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   BookOpen, LayoutDashboard, Bookmark, Compass, Settings, 
   Menu, X, GraduationCap, Flame, Clock, Award, ShieldCheck, CheckCircle, Palette,
@@ -11,10 +11,8 @@ import {
   DEFAULT_CHAPTERS, 
   DEFAULT_FLASHCARDS 
 } from './data/defaultSyllabus';
-import { 
-  UPSCState, Folder, Chapter, Topic, Flashcard, Bookmark as BookmarkType, 
-  StudySessionLog, UserSettings, StudyGoal, ThemeKey, TopicProgress 
-} from './types';
+import { UPSCState, Folder, Chapter, Topic, Flashcard, Bookmark as BookmarkType, StudySessionLog, UserSettings, StudyGoal, ThemeKey, TopicProgress } from './types';
+import { PYQ_QUESTIONS } from './data/pyqQuestions';
 
 // Tab subcomponents
 import Onboarding from './components/Onboarding';
@@ -134,6 +132,10 @@ const INITIAL_STATE: UPSCState = {
 
 export default function App() {
   const [state, setState] = useState<UPSCState>(INITIAL_STATE);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
   const [isAppLoading, setIsAppLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'library' | 'progress' | 'reader' | 'leitner' | 'import' | 'settings' | 'weekly-test' | 'newspaper-mapper' | 'pyq-practice'>('dashboard');
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
@@ -469,10 +471,22 @@ export default function App() {
           const customFolders = (parsed.folders || []).filter(f => !defaultIds.has(f.id));
           const mergedFolders = [...DEFAULT_FOLDERS, ...customFolders];
 
+          // Ensure default chapters are always present, while preserving user imported chapters
+          const defaultChIds = new Set(DEFAULT_CHAPTERS.map(ch => ch.id));
+          const customChapters = (parsed.chapters || []).filter(ch => !defaultChIds.has(ch.id));
+          const mergedChapters = [...DEFAULT_CHAPTERS, ...customChapters];
+
+          // Ensure default flashcards are always present, while preserving custom flashcards
+          const defaultFcIds = new Set(DEFAULT_FLASHCARDS.map(fc => fc.id));
+          const customFlashcards = (parsed.flashcards || []).filter(fc => !defaultFcIds.has(fc.id));
+          const mergedFlashcards = [...DEFAULT_FLASHCARDS, ...customFlashcards];
+
           setState({
             ...INITIAL_STATE,
             ...parsed,
             folders: mergedFolders,
+            chapters: mergedChapters,
+            flashcards: mergedFlashcards,
             topicProgress: parsed.topicProgress || {},
             completedChapters: parsed.completedChapters || {},
             settings: {
@@ -503,9 +517,12 @@ export default function App() {
   }, []);
 
   // Helper to save state
-  const saveState = (updated: UPSCState) => {
-    setState(updated);
-    saveStateToDB(updated);
+  const saveState = (updated: UPSCState | ((prev: UPSCState) => UPSCState)) => {
+    setState(prev => {
+      const next = typeof updated === 'function' ? updated(prev) : updated;
+      saveStateToDB(next);
+      return next;
+    });
   };
 
   // Complete Onboarding
@@ -524,28 +541,30 @@ export default function App() {
 
   // Log study time in minutes
   const handleLogMinutes = (minutes: number) => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const updatedLogs = [...(state.logs || [])];
-    
-    // Find if we already have a log for today
-    const existingLogIdx = updatedLogs.findIndex(log => log.date === todayStr);
-    
-    if (existingLogIdx !== -1) {
-      updatedLogs[existingLogIdx] = {
-        ...updatedLogs[existingLogIdx],
-        minutes: updatedLogs[existingLogIdx].minutes + minutes
-      };
-    } else {
-      updatedLogs.push({
-        id: `log-${Date.now()}`,
-        date: todayStr,
-        minutes
-      });
-    }
+    saveState(prev => {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const updatedLogs = [...(prev.logs || [])];
+      
+      // Find if we already have a log for today
+      const existingLogIdx = updatedLogs.findIndex(log => log.date === todayStr);
+      
+      if (existingLogIdx !== -1) {
+        updatedLogs[existingLogIdx] = {
+          ...updatedLogs[existingLogIdx],
+          minutes: updatedLogs[existingLogIdx].minutes + minutes
+        };
+      } else {
+        updatedLogs.push({
+          id: `log-${Date.now()}`,
+          date: todayStr,
+          minutes
+        });
+      }
 
-    saveState({
-      ...state,
-      logs: updatedLogs
+      return {
+        ...prev,
+        logs: updatedLogs
+      };
     });
   };
 
@@ -618,10 +637,22 @@ export default function App() {
   };
 
   const handleDeleteFlashcard = (id: string) => {
-    const filtered = (state.flashcards || []).filter(c => c.id !== id);
-    saveState({
-      ...state,
-      flashcards: filtered
+    saveState(prev => {
+      const filtered = (prev.flashcards || []).filter(c => c.id !== id);
+      return {
+        ...prev,
+        flashcards: filtered
+      };
+    });
+  };
+
+  const handleDeleteMultipleFlashcards = (ids: string[]) => {
+    saveState(prev => {
+      const filtered = (prev.flashcards || []).filter(c => !ids.includes(c.id));
+      return {
+        ...prev,
+        flashcards: filtered
+      };
     });
   };
 
@@ -661,14 +692,69 @@ export default function App() {
   const extractFlashcardsFromChapter = (chapter: Chapter): Flashcard[] => {
     const newFlashcards: Flashcard[] = [];
     (chapter.topics || []).forEach(topic => {
-      if (topic.flashcards && Array.isArray(topic.flashcards)) {
-        topic.flashcards.forEach((tf, tfIdx) => {
+      let sourceList = (topic.flashcards && Array.isArray(topic.flashcards) && topic.flashcards.length > 0)
+        ? topic.flashcards
+        : ((topic as any).leitner_cards && Array.isArray((topic as any).leitner_cards) ? (topic as any).leitner_cards : []);
+
+      if (!sourceList || sourceList.length === 0) {
+        const generated: any[] = [];
+        
+        // 1. Generate from key_concepts
+        if (Array.isArray(topic.key_concepts)) {
+          topic.key_concepts.forEach((c: any) => {
+            if (c.concept && c.explanation) {
+              generated.push({
+                front: `What is the core meaning/concept of "${c.concept}"?`,
+                back: `${c.explanation}${c.article ? `\n\nReference Article: ${c.article}` : ''}`
+              });
+              
+              const edge = c.prelims_edge || c.exam_angle || c.exam_edge;
+              if (edge) {
+                generated.push({
+                  front: `What is the key Prelims exam edge or trap regarding "${c.concept}"?`,
+                  back: String(edge)
+                });
+              }
+            }
+          });
+        }
+
+        // 2. Generate from important_articles matching this topic or at chapter level
+        if (Array.isArray(chapter.important_articles)) {
+          chapter.important_articles.forEach((art: any) => {
+            const artNum = String(art.article);
+            const topicTitleStr = String(topic.title);
+            const topicBodyStr = topic.full_text || (topic as any).raw_text || '';
+            if (artNum && (topicTitleStr.includes(artNum) || topicBodyStr.includes(artNum))) {
+              generated.push({
+                front: `What is the constitutional significance of Article ${artNum} of the Indian Constitution?`,
+                back: `Title: ${art.title}\n\nExplanation: ${art.explanation}`
+              });
+            }
+          });
+        }
+
+        // 3. Fallback: If still empty, generate from slide contents or topic Title
+        if (generated.length === 0) {
+          generated.push({
+            front: `What is the primary study focus of "${topic.title}"?`,
+            back: topic.full_text ? (topic.full_text.substring(0, 300) + '...') : `Syllabus topic: ${topic.title}.`
+          });
+        }
+
+        sourceList = generated;
+      }
+
+      if (sourceList && Array.isArray(sourceList)) {
+        sourceList.forEach((tf: any, tfIdx: number) => {
           newFlashcards.push({
             id: `fc-imported-${chapter.id}-${topic.id}-${tfIdx}-${Date.now()}`,
             chapterId: chapter.id,
             topicId: topic.id,
-            front: tf.front,
-            back: tf.back,
+            chapterTitle: chapter.title,
+            topicTitle: topic.title,
+            front: tf.front || tf.question || '',
+            back: tf.back || tf.answer || '',
             subject: chapter.subject || 'General',
             box: 1,
             nextReviewDate: new Date().toISOString(),
@@ -681,21 +767,80 @@ export default function App() {
     return newFlashcards;
   };
 
+  const populateChapterWithStoredPyqs = (ch: Chapter, customPyqsList: any[]): Chapter => {
+    const customPyqs = customPyqsList || [];
+    const staticPyqs = PYQ_QUESTIONS || [];
+    const allAvailablePyqs = [...staticPyqs, ...customPyqs];
+
+    const updatedTopics = (ch.topics || []).map(topic => {
+      // Find matching PYQs
+      const matchingPyqs = allAvailablePyqs.filter(q => {
+        const qChNum = q.link_chapter_number !== undefined ? Number(q.link_chapter_number) : (q.chapter_number !== undefined ? Number(q.chapter_number) : (q.chapter_id_ref !== undefined ? Number(q.chapter_id_ref) : undefined));
+        const qTopicId = q.link_topic_id !== undefined ? String(q.link_topic_id) : (q.topic_id !== undefined ? String(q.topic_id) : (q.topic_id_ref !== undefined ? String(q.topic_id_ref) : undefined));
+
+        const matchChNum = qChNum !== undefined && Number(ch.metadata.chapter_number) === Number(qChNum);
+        const matchChTitle = q.chapter && String(ch.title).toLowerCase().trim() === String(q.chapter).toLowerCase().trim();
+        const chMatched = matchChNum || matchChTitle;
+
+        if (!chMatched) return false;
+
+        const matchTopicId = qTopicId !== undefined && String(topic.id) === String(qTopicId);
+        const matchTopicTitle = q.section && String(topic.title).toLowerCase().trim() === String(q.section).toLowerCase().trim();
+        return matchTopicId || matchTopicTitle;
+      });
+
+      if (matchingPyqs.length === 0) return topic;
+
+      const pyqIdsList = Array.isArray(topic.pyq_ids) ? [...topic.pyq_ids] : [];
+      const pyqObjectsList = Array.isArray(topic.pyqs) ? [...topic.pyqs] : [];
+
+      matchingPyqs.forEach(q => {
+        if (!pyqIdsList.includes(q.id)) {
+          pyqIdsList.push(q.id);
+        }
+        if (!pyqObjectsList.some((eq: any) => eq.id === q.id)) {
+          pyqObjectsList.push({
+            id: q.id,
+            year: q.year,
+            difficulty: 'medium',
+            question: q.question,
+            options: Array.isArray(q.options) ? q.options : [q.options.a, q.options.b, q.options.c, q.options.d],
+            answer: String(q.correct_option || q.answer || '').toUpperCase(),
+            answer_explanation: q.explanation || q.answer_explanation || ''
+          });
+        }
+      });
+
+      return {
+        ...topic,
+        pyq_ids: pyqIdsList,
+        pyqs: pyqObjectsList
+      };
+    });
+
+    return {
+      ...ch,
+      topics: updatedTopics
+    };
+  };
+
   const handleAddChapter = (chapter: Chapter) => {
-    const embeddedCards = extractFlashcardsFromChapter(chapter);
+    const populated = populateChapterWithStoredPyqs(chapter, state.customPyqs || []);
+    const embeddedCards = extractFlashcardsFromChapter(populated);
     saveState({
       ...state,
-      chapters: [chapter, ...(state.chapters || [])],
+      chapters: [populated, ...(state.chapters || [])],
       flashcards: [...embeddedCards, ...(state.flashcards || [])]
     });
   };
 
   const handleImportChapterWithFolder = (chapter: Chapter, newFolder?: Folder) => {
-    const embeddedCards = extractFlashcardsFromChapter(chapter);
+    const populated = populateChapterWithStoredPyqs(chapter, state.customPyqs || []);
+    const embeddedCards = extractFlashcardsFromChapter(populated);
     saveState({
       ...state,
       folders: newFolder ? [...(state.folders || []), newFolder] : (state.folders || []),
-      chapters: [chapter, ...(state.chapters || [])],
+      chapters: [populated, ...(state.chapters || [])],
       flashcards: [...embeddedCards, ...(state.flashcards || [])]
     });
   };
@@ -968,6 +1113,7 @@ export default function App() {
               { id: 'library', label: 'Study Library', icon: BookOpen },
               { id: 'progress', label: 'Progress Matrix', icon: Award },
               { id: 'leitner', label: 'Leitner Revision', icon: Compass },
+              { id: 'import', label: 'Import Center', icon: Database },
               { id: 'weekly-test', label: 'Weekly Test', icon: CalendarCheck },
               { id: 'pyq-practice', label: 'PYQ Practice', icon: Trophy },
               { id: 'newspaper-mapper', label: 'Newspaper Mapper', icon: Newspaper },
@@ -1249,6 +1395,7 @@ export default function App() {
             onRenameFolder={handleRenameFolder}
             onDeleteFolder={handleDeleteFolder}
             onMoveChapter={handleMoveChapter}
+            onUpdateChapters={(updatedChapters) => saveState({ ...state, chapters: updatedChapters })}
             topicProgress={state.topicProgress || {}}
             flashcards={state.flashcards || []}
             activeFolderId={activeFolderId}
@@ -1294,6 +1441,7 @@ export default function App() {
         {activeTab === 'reader' && selectedChapter && (
           <ChapterReaderTab
             chapter={selectedChapter}
+            customPyqs={state.customPyqs || []}
             bookmarks={state.bookmarks || []}
             onToggleBookmark={handleToggleBookmark}
             onLogMinutes={handleLogMinutes}
@@ -1308,6 +1456,8 @@ export default function App() {
                 }
               });
             }}
+            state={state}
+            onSaveState={(newState) => saveState(newState)}
             zenMode={zenMode}
             onToggleZenMode={() => setZenMode(!zenMode)}
             preferences={state.settings?.preferences}
@@ -1354,6 +1504,7 @@ export default function App() {
             onUpdateFlashcard={handleUpdateFlashcard}
             onAddFlashcard={handleAddFlashcard}
             onDeleteFlashcard={handleDeleteFlashcard}
+            onDeleteMultipleFlashcards={handleDeleteMultipleFlashcards}
             planner={state.planner || {}}
             completedChapters={state.completedChapters || {}}
           />

@@ -299,6 +299,16 @@ export interface UPSCState {
   mockSessions?: MockSession[]; // Saved mock sessions
   weeklyTests?: WeeklyTestSession[]; // Saved weekly tests
   customPyqs?: any[]; // Solved UPSC Prelims custom/uploaded PYQs
+  aiGeneratedContent?: Record<string, {
+    current: string;
+    history: {
+      id: string;
+      timestamp: string;
+      content: string;
+      promptUsed: string;
+      isAdjustment?: boolean;
+    }[];
+  }>;
 }
 
 export interface MCQItem {

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Flashcard, SubjectType, Chapter } from '../types';
 import { callGemini } from '../utils/gemini';
+import { renderFormattedMarkdown } from '../utils/markdown';
 
 interface LeitnerRevisionTabProps {
   flashcards: Flashcard[];
@@ -12,6 +13,7 @@ interface LeitnerRevisionTabProps {
   onUpdateFlashcard: (card: Flashcard) => void;
   onAddFlashcard: (card: Omit<Flashcard, 'id' | 'createdAt' | 'streak'>) => void;
   onDeleteFlashcard: (id: string) => void;
+  onDeleteMultipleFlashcards?: (ids: string[]) => void;
   planner?: Record<string, any>;
   completedChapters?: Record<string, string>;
 }
@@ -30,6 +32,7 @@ export default function LeitnerRevisionTab({
   onUpdateFlashcard,
   onAddFlashcard,
   onDeleteFlashcard,
+  onDeleteMultipleFlashcards,
   planner = {},
   completedChapters = {}
 }: LeitnerRevisionTabProps) {
@@ -37,11 +40,14 @@ export default function LeitnerRevisionTab({
   const [showAddForm, setShowAddForm] = useState(false);
   const [addMode, setAddMode] = useState<'manual' | 'ai' | 'json'>('manual');
   const [studyMode, setStudyMode] = useState<'scheduled' | 'all'>('scheduled');
+  const [showFreeStudyChapterModal, setShowFreeStudyChapterModal] = useState(false);
+  const [selectedFreeStudyChapterId, setSelectedFreeStudyChapterId] = useState<string | null>(null);
   
   // State for organized collapsible directory structure
   const [expandedSubjs, setExpandedSubjs] = useState<Record<string, boolean>>({});
   const [expandedChaps, setExpandedChaps] = useState<Record<string, boolean>>({});
   const [expandedSecs, setExpandedSecs] = useState<Record<string, boolean>>({});
+  const [selectedCardIds, setSelectedCardIds] = useState<Set<string>>(new Set<string>());
 
   const toggleSubj = (subj: string) => {
     setExpandedSubjs(prev => ({ ...prev, [subj]: !prev[subj] }));
@@ -53,6 +59,31 @@ export default function LeitnerRevisionTab({
 
   const toggleSec = (secKey: string) => {
     setExpandedSecs(prev => ({ ...prev, [secKey]: !prev[secKey] }));
+  };
+
+  const toggleCardSelection = (cardId: string) => {
+    setSelectedCardIds(prev => {
+      const next = new Set(prev);
+      if (next.has(cardId)) {
+        next.delete(cardId);
+      } else {
+        next.add(cardId);
+      }
+      return next;
+    });
+  };
+
+  const handleBatchDelete = () => {
+    if (selectedCardIds.size === 0) return;
+    if (window.confirm(`Are you sure you want to delete the ${selectedCardIds.size} selected card(s)?`)) {
+      const idsToDelete = Array.from(selectedCardIds) as string[];
+      if (onDeleteMultipleFlashcards) {
+        onDeleteMultipleFlashcards(idsToDelete);
+      } else {
+        idsToDelete.forEach(id => onDeleteFlashcard(id));
+      }
+      setSelectedCardIds(new Set());
+    }
   };
 
   const organizedFlashcards = React.useMemo(() => {
@@ -141,8 +172,12 @@ export default function LeitnerRevisionTab({
   const now = new Date();
   const dueQueue = React.useMemo(() => {
     if (studyMode === 'all') {
+      let filtered = [...flashcards];
+      if (selectedFreeStudyChapterId) {
+        filtered = filtered.filter(card => card.chapterId === selectedFreeStudyChapterId);
+      }
       // Free Study Mode: return all cards sorted by box number ascending, so they start from Box 1
-      return [...flashcards].sort((a, b) => a.box - b.box);
+      return filtered.sort((a, b) => a.box - b.box);
     }
 
     // Standard Scheduled Mode (respects D+2 completed chapters & scheduled nextReviewDate)
@@ -157,9 +192,32 @@ export default function LeitnerRevisionTab({
       const rDate = new Date(card.nextReviewDate);
       return rDate <= now;
     });
-  }, [flashcards, studyMode, completedChaptersForLeitner]);
+  }, [flashcards, studyMode, completedChaptersForLeitner, selectedFreeStudyChapterId]);
 
   const activeCard = dueQueue[0] || null;
+
+  // Group chapters by subject for easy selection
+  const chaptersBySubject = React.useMemo(() => {
+    const groups: Record<string, Chapter[]> = {};
+    chapters.forEach(chap => {
+      const subj = chap.subject || 'General';
+      const normalizedSubj = subj.charAt(0).toUpperCase() + subj.slice(1).toLowerCase();
+      if (!groups[normalizedSubj]) groups[normalizedSubj] = [];
+      groups[normalizedSubj].push(chap);
+    });
+    return groups;
+  }, [chapters]);
+
+  // Count flashcards for each chapter ID
+  const flashcardCountsByChapter = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    flashcards.forEach(card => {
+      if (card.chapterId) {
+        counts[card.chapterId] = (counts[card.chapterId] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [flashcards]);
 
   // Handle Promoting card (correct recall)
   const handlePromote = () => {
@@ -613,9 +671,15 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                   </div>
                   <div className="divide-y divide-brand-navy/5 max-h-60 overflow-y-auto space-y-2.5">
                     {generatedCards.map((c, idx) => (
-                      <div key={idx} className="pt-2 text-xs space-y-1">
-                        <p className="font-bold text-brand-navy">Q: {c.front}</p>
-                        <p className="font-serif italic text-brand-slate">A: {c.back}</p>
+                      <div key={idx} className="pt-2 text-xs space-y-1 text-left">
+                        <div className="font-bold text-brand-navy flex gap-1 items-start">
+                          <span className="shrink-0">Q:</span>
+                          <div className="flex-1">{renderFormattedMarkdown(c.front)}</div>
+                        </div>
+                        <div className="font-serif italic text-brand-slate flex gap-1 items-start">
+                          <span className="shrink-0">A:</span>
+                          <div className="flex-1">{renderFormattedMarkdown(c.back)}</div>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -701,7 +765,11 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
             <div className="flex items-center gap-2">
               <Layers className="w-5 h-5 text-brand-gold" />
               <h3 className="font-display font-bold text-sm text-white uppercase tracking-wider">
-                {studyMode === 'scheduled' ? 'Scheduled Active Recall Deck' : 'Unlimited Free Study Deck'}
+                {studyMode === 'scheduled' 
+                  ? 'Scheduled Active Recall Deck' 
+                  : selectedFreeStudyChapterId 
+                    ? `Free Study: ${chapters.find(c => c.id === selectedFreeStudyChapterId)?.title || 'Selected Topic'}`
+                    : 'Unlimited Free Study Deck'}
               </h3>
             </div>
             <span className="text-[10px] bg-brand-slate text-brand-gold border border-brand-gold/30 px-2.5 py-1 rounded font-mono">
@@ -728,6 +796,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
               onClick={() => {
                 setStudyMode('all');
                 setIsFlipped(false);
+                setShowFreeStudyChapterModal(true);
               }}
               className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                 studyMode === 'all'
@@ -738,6 +807,27 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
               ⚡ Free Study (Any Card, Any Time)
             </button>
           </div>
+
+          {studyMode === 'all' && (
+            <div className="bg-brand-cream/30 border-b border-brand-navy/5 px-4 py-2 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs text-brand-slate font-medium">
+                {selectedFreeStudyChapterId ? (
+                  <>
+                    Testing Chapter: <strong className="text-brand-navy font-bold font-serif">{chapters.find(c => c.id === selectedFreeStudyChapterId)?.title}</strong>
+                  </>
+                ) : (
+                  <>Testing: <strong className="text-brand-navy font-bold">All Preloaded Chapters (Mixed)</strong></>
+                )}
+              </span>
+              <button 
+                onClick={() => setShowFreeStudyChapterModal(true)}
+                className="px-2 py-0.5 bg-brand-navy/5 border border-brand-navy/15 rounded text-[10px] font-bold text-brand-navy hover:bg-brand-navy/10 transition cursor-pointer flex items-center gap-1"
+              >
+                <RefreshCw className="w-2.5 h-2.5" />
+                Select Chapter
+              </button>
+            </div>
+          )}
 
           {activeCard ? (
             <div className="p-6 flex-1 flex flex-col justify-center items-center">
@@ -768,15 +858,22 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                   )}
                 </div>
 
-                <div className="py-6 px-4">
+                <div className="py-6 px-4 text-left max-h-[320px] overflow-y-auto w-full flex flex-col items-center justify-center">
                   {!isFlipped ? (
-                    <p className="text-sm sm:text-base font-bold font-sans tracking-tight leading-relaxed">
-                      {activeCard.front}
-                    </p>
+                    <div className="text-sm sm:text-base font-bold font-sans tracking-tight leading-relaxed text-center break-words w-full">
+                      {renderFormattedMarkdown(activeCard.front)}
+                    </div>
                   ) : (
-                    <p className="text-xs sm:text-sm font-serif leading-relaxed italic text-gray-200">
-                      {activeCard.back}
-                    </p>
+                    <div 
+                      className="text-xs sm:text-sm font-serif leading-relaxed italic text-gray-200 break-words w-full text-left"
+                      style={{ 
+                        '--t1': '#ffffff', 
+                        '--t2': '#f3f4f6', 
+                        '--t3': '#e5e7eb' 
+                      } as React.CSSProperties}
+                    >
+                      {renderFormattedMarkdown(activeCard.back)}
+                    </div>
                   )}
                 </div>
 
@@ -827,7 +924,11 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                 </p>
               </div>
               <button
-                onClick={() => setStudyMode('all')}
+                onClick={() => {
+                  setStudyMode('all');
+                  setIsFlipped(false);
+                  setShowFreeStudyChapterModal(true);
+                }}
                 className="bg-brand-navy text-amber-200 border border-amber-500/30 px-4 py-2 rounded-xl text-xs font-bold uppercase hover:bg-brand-slate transition mt-2 cursor-pointer"
               >
                 Switch to Free Study Mode & Keep Practicing
@@ -842,9 +943,42 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
         {/* Full Deck Directory List */}
         <div className="bg-white rounded-lg border border-brand-navy/10 p-5 shadow-sm space-y-4 flex flex-col justify-between">
           <div>
-            <h3 className="font-display font-bold text-xs uppercase tracking-wider text-brand-navy border-b border-brand-navy/10 pb-1.5 mb-3">
-              Leitner Deck Directory ({flashcards.length})
-            </h3>
+            <div className="border-b border-brand-navy/10 pb-1.5 mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-display font-bold text-xs uppercase tracking-wider text-brand-navy">
+                Leitner Deck Directory ({flashcards.length})
+              </h3>
+              {flashcards.length > 0 && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {selectedCardIds.size > 0 ? (
+                    <>
+                      <span className="text-[10px] font-mono font-bold bg-red-500/10 text-red-700 px-2 py-0.5 rounded-md">
+                        {selectedCardIds.size} Selected
+                      </span>
+                      <button
+                        onClick={handleBatchDelete}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-red-600 text-white hover:bg-red-700 font-bold text-[10px] rounded-lg transition cursor-pointer shadow-sm"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                        <span>Delete Selected</span>
+                      </button>
+                      <button
+                        onClick={() => setSelectedCardIds(new Set())}
+                        className="text-[10px] text-gray-500 hover:text-brand-navy underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => setSelectedCardIds(new Set(flashcards.map(c => c.id)))}
+                      className="text-[10px] text-brand-navy hover:underline font-bold cursor-pointer"
+                    >
+                      Select All ({flashcards.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {flashcards.length === 0 ? (
               <div className="text-center py-12 text-gray-400 italic text-xs">
@@ -899,26 +1033,73 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                               chapCardCount += sec.length;
                             });
 
+                            const matchingChap = chapters.find(c => c.title === chapTitle);
+                            const chapId = matchingChap?.id;
+
                             return (
                               <div key={chapTitle} className="border border-brand-navy/5 rounded">
-                                {/* Chapter Header */}
-                                <button
-                                  onClick={() => toggleChap(chapKey)}
-                                  className="w-full text-left p-2 bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-[11px] font-semibold text-brand-slate transition"
-                                >
-                                  <span className="flex items-center gap-1.5 font-sans truncate pr-4">
-                                    <span className="text-[12px]">📖</span>
+                                {/* Chapter Row */}
+                                <div className="w-full flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition p-1.5 gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleChap(chapKey)}
+                                    className="flex-1 text-left flex items-center gap-1.5 text-[11px] font-semibold text-brand-slate transition truncate cursor-pointer"
+                                  >
+                                    <span className="text-[12px] shrink-0">📖</span>
                                     <span className="truncate">{chapTitle}</span>
-                                  </span>
-                                  <span className="flex items-center gap-1.5 shrink-0">
-                                    <span className="text-[9px] font-mono bg-brand-slate text-brand-teal px-1 rounded font-bold">
+                                    <span className="text-[9px] font-mono bg-brand-slate/40 text-brand-teal px-1 rounded font-bold shrink-0">
                                       {chapCardCount}
                                     </span>
-                                    <span className="text-[9px] text-gray-400">
+                                    <span className="text-[9px] text-gray-400 shrink-0">
                                       {isChapExpanded ? '▼' : '▶'}
                                     </span>
-                                  </span>
-                                </button>
+                                  </button>
+
+                                  {chapCardCount > 0 && (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {chapId && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedFreeStudyChapterId(chapId);
+                                            setStudyMode('all');
+                                            setIsFlipped(false);
+                                            // Scroll smoothly to top of the screen
+                                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                                          }}
+                                          className="px-2 py-0.5 bg-brand-navy text-brand-gold hover:bg-brand-navy/95 text-[9px] font-bold rounded-lg transition cursor-pointer flex items-center gap-1 border border-brand-gold/30 shadow-xs"
+                                        >
+                                          <Sparkles className="w-2.5 h-2.5 text-brand-gold animate-pulse" />
+                                          <span>Start Revision</span>
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const chapCardsList: any[] = [];
+                                          Object.values(chapTree).forEach((sec: any) => {
+                                            chapCardsList.push(...sec);
+                                          });
+                                          const chapCardIds = chapCardsList.map(c => c.id);
+                                          if (chapCardIds.length === 0) return;
+                                          if (window.confirm(`Are you sure you want to delete all ${chapCardIds.length} cards in the chapter "${chapTitle}"?`)) {
+                                            if (onDeleteMultipleFlashcards) {
+                                              onDeleteMultipleFlashcards(chapCardIds);
+                                            } else {
+                                              chapCardIds.forEach(id => onDeleteFlashcard(id));
+                                            }
+                                          }
+                                        }}
+                                        className="p-1 text-red-600 hover:bg-red-50 rounded transition cursor-pointer border border-transparent hover:border-red-100"
+                                        title="Delete all cards in this chapter"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
 
                                 {/* Chapter Content */}
                                 {isChapExpanded && (
@@ -953,7 +1134,13 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                           {isSecExpanded && (
                                             <div className="pl-3.5 pr-0.5 py-1 space-y-1.5 border-l border-brand-navy/5">
                                               {secCards.map(card => (
-                                                <div key={card.id} className="p-2 bg-brand-cream/45 border border-brand-navy/5 rounded flex items-start justify-between gap-2 text-left animate-fade-in">
+                                                <div key={card.id} className="p-2 bg-brand-cream/45 border border-brand-navy/5 rounded flex items-start gap-2.5 text-left animate-fade-in">
+                                                  <input
+                                                    type="checkbox"
+                                                    checked={selectedCardIds.has(card.id)}
+                                                    onChange={() => toggleCardSelection(card.id)}
+                                                    className="mt-1 w-3.5 h-3.5 rounded border-gray-300 text-brand-navy accent-brand-navy focus:ring-brand-navy shrink-0 cursor-pointer"
+                                                  />
                                                   <div className="min-w-0 flex-1 space-y-0.5">
                                                     <div className="flex items-center gap-1">
                                                       <span className="text-[8px] font-mono font-bold bg-brand-slate text-brand-teal px-1 rounded shrink-0">
@@ -970,11 +1157,15 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                                   </div>
 
                                                   <button
-                                                    onClick={() => onDeleteFlashcard(card.id)}
-                                                    className="text-red-700 hover:bg-red-50 p-1 rounded transition shrink-0 border border-transparent hover:border-red-100 animate-pulse"
+                                                    onClick={() => {
+                                                      if (window.confirm("Are you sure you want to delete this card?")) {
+                                                        onDeleteFlashcard(card.id);
+                                                      }
+                                                    }}
+                                                    className="text-red-700 hover:bg-red-50 p-1 rounded transition shrink-0 border border-transparent hover:border-red-100"
                                                     title="Delete recall card"
                                                   >
-                                                    <Trash2 className="w-3 h-3" />
+                                                    <Trash2 className="w-3.5 h-3.5" />
                                                   </button>
                                                 </div>
                                               ))}
@@ -1007,6 +1198,130 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
         </div>
 
       </div>
+
+      {/* Free Study Chapter Selection Popup Modal */}
+      {showFreeStudyChapterModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 backdrop-blur-xs animate-fade-in text-left">
+          <div className="bg-white border border-brand-navy/15 rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl relative flex flex-col">
+            
+            {/* Modal Header */}
+            <div className="flex justify-between items-center pb-4 border-b border-brand-navy/5">
+              <div>
+                <h3 className="font-display font-bold text-base text-brand-navy flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-brand-gold animate-pulse" />
+                  Select Free Study Topic
+                </h3>
+                <p className="text-xs text-brand-slate font-sans mt-0.5">
+                  Select a chapter to practice its specific spaced-repetition memory deck
+                </p>
+              </div>
+              <button 
+                onClick={() => setShowFreeStudyChapterModal(false)}
+                className="p-1.5 rounded-xl hover:bg-brand-cream text-brand-slate transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Content - Scrollable */}
+            <div className="flex-1 overflow-y-auto py-5 space-y-6 max-h-[55vh] pr-1">
+              
+              {/* Option 1: All Chapters Mixed */}
+              <div 
+                onClick={() => {
+                  setSelectedFreeStudyChapterId(null);
+                  setShowFreeStudyChapterModal(false);
+                }}
+                className={`p-4 rounded-2xl border-2 cursor-pointer transition text-left flex items-center justify-between gap-4 ${
+                  selectedFreeStudyChapterId === null 
+                    ? 'bg-brand-cream border-brand-gold shadow-sm' 
+                    : 'bg-brand-cream/30 border-brand-navy/5 hover:border-brand-gold/30'
+                }`}
+              >
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-brand-navy font-sans">
+                    📚 Mix Deck: All Chapters & Direct Cards
+                  </h4>
+                  <p className="text-xs text-brand-slate">
+                    Test yourself on all active memory cards across all subjects simultaneously.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 bg-brand-navy text-brand-gold border border-brand-gold/25 rounded-lg text-[10px] font-mono font-bold shrink-0">
+                  {flashcards.length} Cards
+                </span>
+              </div>
+
+              {/* Subject Wise Chapters Grid */}
+              {Object.keys(chaptersBySubject).length === 0 ? (
+                <div className="text-center py-8 text-brand-slate text-xs font-sans">
+                  No preloaded chapters found. Create chapters in the library or import JSON files to practice.
+                </div>
+              ) : (
+                <div className="space-y-5 text-left">
+                  {(Object.entries(chaptersBySubject) as [string, Chapter[]][]).map(([subj, chaps]) => (
+                    <div key={subj} className="space-y-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-brand-gold font-mono block border-b border-brand-navy/5 pb-1">
+                        {subj} Cabinet
+                      </span>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {chaps.map(chap => {
+                          const count = flashcardCountsByChapter[chap.id] || 0;
+                          const isSelected = selectedFreeStudyChapterId === chap.id;
+                          return (
+                            <div 
+                              key={chap.id}
+                              onClick={() => {
+                                setSelectedFreeStudyChapterId(chap.id);
+                                setShowFreeStudyChapterModal(false);
+                              }}
+                              className={`p-3.5 rounded-xl border transition cursor-pointer flex flex-col justify-between space-y-2 ${
+                                isSelected 
+                                  ? 'bg-brand-cream border-brand-gold/60 ring-1 ring-brand-gold/40' 
+                                  : 'bg-white border-brand-navy/5 hover:border-brand-gold/25 hover:bg-brand-cream/10'
+                              }`}
+                            >
+                              <div className="space-y-0.5">
+                                <h5 className="text-xs font-bold text-brand-navy font-serif line-clamp-1">
+                                  {chap.title}
+                                </h5>
+                                <p className="text-[10px] text-brand-slate line-clamp-2">
+                                  {chap.description || 'No description provided.'}
+                                </p>
+                              </div>
+                              <div className="flex justify-between items-center text-[9px] font-mono">
+                                <span className="text-brand-slate">
+                                  Vol. {chap.metadata?.chapter_number || '1'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full font-bold ${
+                                  count > 0 ? 'bg-brand-teal/10 text-brand-teal' : 'bg-brand-navy/5 text-brand-slate'
+                                }`}>
+                                  {count} Card{count !== 1 ? 's' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="pt-4 border-t border-brand-navy/5 flex justify-end">
+              <button 
+                onClick={() => setShowFreeStudyChapterModal(false)}
+                className="px-4 py-2 bg-brand-navy text-brand-gold border border-brand-gold/30 rounded-xl text-xs font-bold font-sans hover:bg-brand-navy/90 transition cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
 
     </div>
   );

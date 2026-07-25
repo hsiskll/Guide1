@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Trophy, BookOpen, Calendar, HelpCircle, Check, X, Timer, ArrowRight, 
   RefreshCw, Award, Compass, Star, ChevronRight, AlertCircle, Bookmark, Plus,
@@ -100,6 +100,49 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
   const availableYears = Array.from(new Set(mergedPyqs.map(q => q.year.toString())))
     .map(val => String(val))
     .sort((a, b) => b.localeCompare(a)); // Descending order
+
+  const dynamicPyqChapters = useMemo(() => {
+    const chaptersMap = new Map<string, PYQChapter>();
+    
+    // Initialize with static ones but 0 counts, to preserve order/sections
+    PYQ_CHAPTERS.forEach(ch => {
+      chaptersMap.set(String(ch.chapter_id), {
+        chapter_id: ch.chapter_id,
+        chapter: ch.chapter,
+        question_count: 0,
+        sections: []
+      });
+    });
+    
+    // Aggregate counts and sections from mergedPyqs
+    mergedPyqs.forEach(q => {
+      const chIdStr = String(q.chapter_id);
+      if (!chaptersMap.has(chIdStr)) {
+        chaptersMap.set(chIdStr, {
+          chapter_id: q.chapter_id,
+          chapter: q.chapter || `Chapter ${q.chapter_id}`,
+          question_count: 0,
+          sections: []
+        });
+      }
+      
+      const ch = chaptersMap.get(chIdStr)!;
+      ch.question_count += 1;
+      
+      const secName = q.section || 'General';
+      const existingSec = ch.sections.find(s => s.section === secName);
+      if (existingSec) {
+        existingSec.question_count += 1;
+      } else {
+        ch.sections.push({
+          section: secName,
+          question_count: 1
+        });
+      }
+    });
+    
+    return Array.from(chaptersMap.values()).filter(ch => ch.question_count > 0);
+  }, [mergedPyqs]);
 
   const handleStartSubjectPractice = () => {
     if (!selectedSubject) return;
@@ -306,6 +349,14 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
           throw new Error(`Question at index ${idx} has invalid 'correct_option' value "${item.correct_option}". Must be 'a', 'b', 'c', or 'd'.`);
         }
         
+        const linkChNum = item.link_chapter_number !== undefined ? Number(item.link_chapter_number) : 
+                           (item.chapter_number !== undefined ? Number(item.chapter_number) : 
+                           (item.chapter_id_ref !== undefined ? Number(item.chapter_id_ref) : undefined));
+        
+        const linkTopicId = item.link_topic_id !== undefined ? String(item.link_topic_id) : 
+                            (item.topic_id !== undefined ? String(item.topic_id) : 
+                            (item.topic_id_ref !== undefined ? String(item.topic_id_ref) : undefined));
+
         return {
           id: String(item.id || `UPSC-PYQ-${Date.now()}-${idx}`),
           source_question_number: item.source_question_number !== undefined ? Number(item.source_question_number) : undefined,
@@ -322,7 +373,9 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
             d: String(item.options.d)
           },
           correct_option: opt as "a" | "b" | "c" | "d",
-          explanation: String(item.explanation || item.answer_explanation || '')
+          explanation: String(item.explanation || item.answer_explanation || ''),
+          link_chapter_number: linkChNum,
+          link_topic_id: linkTopicId
         };
       });
 
@@ -334,12 +387,71 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
         customsMap.set(q.id, q);
       });
 
-      onUpdateState({
-        ...state,
-        customPyqs: Array.from(customsMap.values())
+      // Automatically populate matching chapters in the library
+      const updatedChapters = (state.chapters || []).map(ch => {
+        let isChMatched = false;
+        const newTopics = (ch.topics || []).map(topic => {
+          const matchingPyqs = cleanPYQs.filter(q => {
+            const matchChNum = q.link_chapter_number !== undefined && Number(ch.metadata.chapter_number) === Number(q.link_chapter_number);
+            const matchChId = q.chapter_id !== undefined && String(ch.id) === String(q.chapter_id);
+            const matchChTitle = q.chapter && String(ch.title).toLowerCase().trim() === String(q.chapter).toLowerCase().trim();
+            const chMatched = matchChNum || matchChId || matchChTitle;
+
+            if (!chMatched) return false;
+
+            const matchTopicId = q.link_topic_id !== undefined && String(topic.id) === String(q.link_topic_id);
+            const matchTopicTitle = q.section && String(topic.title).toLowerCase().trim() === String(q.section).toLowerCase().trim();
+            return matchTopicId || matchTopicTitle;
+          });
+
+          if (matchingPyqs.length > 0) {
+            isChMatched = true;
+            const mappedPyqs = matchingPyqs.map(q => ({
+              id: q.id,
+              year: q.year,
+              difficulty: 'medium' as const,
+              question: q.question,
+              options: [q.options.a, q.options.b, q.options.c, q.options.d],
+              answer: q.correct_option.toUpperCase(),
+              explanation: q.explanation || 'No explanation provided.'
+            }));
+
+            const existingPyqIds = topic.pyq_ids || [];
+            const newPyqIds = Array.from(new Set([...existingPyqIds, ...matchingPyqs.map(q => q.id)]));
+
+            const existingPyqs = topic.pyqs || [];
+            const mergedPyqsList = [...existingPyqs];
+            mappedPyqs.forEach(mq => {
+              if (!mergedPyqsList.some(eq => eq.id === mq.id)) {
+                mergedPyqsList.push(mq);
+              }
+            });
+
+            return {
+              ...topic,
+              pyq_ids: newPyqIds,
+              pyqs: mergedPyqsList
+            };
+          }
+          return topic;
+        });
+
+        if (isChMatched) {
+          return {
+            ...ch,
+            topics: newTopics
+          };
+        }
+        return ch;
       });
 
-      setImportSuccessMsg(`Successfully imported ${cleanPYQs.length} Central Prelims PYQ(s)! Identical questions have been updated with the newly imported details.`);
+      onUpdateState({
+        ...state,
+        customPyqs: Array.from(customsMap.values()),
+        chapters: updatedChapters
+      });
+
+      setImportSuccessMsg(`Successfully imported ${cleanPYQs.length} Central Prelims PYQ(s)! Matching study library chapters have been updated, and the questions are now persistent in memory.`);
       setImportPastedJson('');
     } catch (err: any) {
       setImportErrorMsg(err.message || 'An error occurred during import parsing.');
@@ -434,7 +546,7 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
               </div>
               <button
                 onClick={() => {
-                  setSelectedSubject(PYQ_CHAPTERS[0]);
+                  setSelectedSubject(dynamicPyqChapters[0] || PYQ_CHAPTERS[0]);
                   setSelectedSection('all');
                   setMode('setup-subject');
                 }}
@@ -547,7 +659,7 @@ export default function PyqPracticeTab({ state, onUpdateState, onAddFlashcard }:
             <div>
               <label className="block text-[10px] uppercase font-mono tracking-wider text-[var(--t3)] font-bold mb-2">Select Subject</label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {PYQ_CHAPTERS.map(ch => {
+                {dynamicPyqChapters.map(ch => {
                   const isSel = selectedSubject?.chapter_id === ch.chapter_id;
                   return (
                     <button
