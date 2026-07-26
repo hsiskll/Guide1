@@ -48,6 +48,12 @@ export default function LeitnerRevisionTab({
   const [expandedChaps, setExpandedChaps] = useState<Record<string, boolean>>({});
   const [expandedSecs, setExpandedSecs] = useState<Record<string, boolean>>({});
   const [selectedCardIds, setSelectedCardIds] = useState<Set<string>>(new Set<string>());
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    idsToDelete: string[];
+  } | null>(null);
 
   const toggleSubj = (subj: string) => {
     setExpandedSubjs(prev => ({ ...prev, [subj]: !prev[subj] }));
@@ -75,15 +81,29 @@ export default function LeitnerRevisionTab({
 
   const handleBatchDelete = () => {
     if (selectedCardIds.size === 0) return;
-    if (window.confirm(`Are you sure you want to delete the ${selectedCardIds.size} selected card(s)?`)) {
-      const idsToDelete = Array.from(selectedCardIds) as string[];
-      if (onDeleteMultipleFlashcards) {
-        onDeleteMultipleFlashcards(idsToDelete);
-      } else {
-        idsToDelete.forEach(id => onDeleteFlashcard(id));
-      }
-      setSelectedCardIds(new Set());
+    const idsToDelete = Array.from(selectedCardIds);
+    setConfirmModal({
+      isOpen: true,
+      title: "Delete Selected Flashcards",
+      message: `Are you sure you want to delete the ${idsToDelete.length} selected flashcard(s)?`,
+      idsToDelete
+    });
+  };
+
+  const handleExecuteDelete = () => {
+    if (!confirmModal || confirmModal.idsToDelete.length === 0) return;
+    const ids = confirmModal.idsToDelete;
+    if (onDeleteMultipleFlashcards) {
+      onDeleteMultipleFlashcards(ids);
+    } else {
+      ids.forEach(id => onDeleteFlashcard(id));
     }
+    setSelectedCardIds(prev => {
+      const next = new Set(prev);
+      ids.forEach(id => next.delete(id));
+      return next;
+    });
+    setConfirmModal(null);
   };
 
   const organizedFlashcards = React.useMemo(() => {
@@ -125,6 +145,167 @@ export default function LeitnerRevisionTab({
 
     return tree;
   }, [flashcards, chapters]);
+
+  // Helpers to retrieve cards at various levels
+  const getCardsInSubject = React.useCallback((subj: string): Flashcard[] => {
+    const subTree = organizedFlashcards[subj] || {};
+    const cards: Flashcard[] = [];
+    Object.values(subTree as Record<string, Record<string, Flashcard[]>>).forEach(chMap => {
+      Object.values(chMap as Record<string, Flashcard[]>).forEach(secList => {
+        cards.push(...(secList as Flashcard[]));
+      });
+    });
+    return cards;
+  }, [organizedFlashcards]);
+
+  const getCardsInChapter = React.useCallback((subj: string, chapTitle: string): Flashcard[] => {
+    const chapTree = organizedFlashcards[subj]?.[chapTitle] || {};
+    const cards: Flashcard[] = [];
+    Object.values(chapTree as Record<string, Flashcard[]>).forEach(secList => {
+      cards.push(...(secList as Flashcard[]));
+    });
+    return cards;
+  }, [organizedFlashcards]);
+
+  const getCardsInTopic = React.useCallback((subj: string, chapTitle: string, secTitle: string): Flashcard[] => {
+    return organizedFlashcards[subj]?.[chapTitle]?.[secTitle] || [];
+  }, [organizedFlashcards]);
+
+  // Checkbox selection queries
+  const isSubjectAllSelected = (subj: string) => {
+    const cards = getCardsInSubject(subj);
+    if (cards.length === 0) return false;
+    return cards.every(c => selectedCardIds.has(c.id));
+  };
+
+  const isSubjectSomeSelected = (subj: string) => {
+    const cards = getCardsInSubject(subj);
+    return cards.some(c => selectedCardIds.has(c.id));
+  };
+
+  const isChapterAllSelected = (subj: string, chapTitle: string) => {
+    const cards = getCardsInChapter(subj, chapTitle);
+    if (cards.length === 0) return false;
+    return cards.every(c => selectedCardIds.has(c.id));
+  };
+
+  const isChapterSomeSelected = (subj: string, chapTitle: string) => {
+    const cards = getCardsInChapter(subj, chapTitle);
+    return cards.some(c => selectedCardIds.has(c.id));
+  };
+
+  const isTopicAllSelected = (subj: string, chapTitle: string, secTitle: string) => {
+    const cards = getCardsInTopic(subj, chapTitle, secTitle);
+    if (cards.length === 0) return false;
+    return cards.every(c => selectedCardIds.has(c.id));
+  };
+
+  const isTopicSomeSelected = (subj: string, chapTitle: string, secTitle: string) => {
+    const cards = getCardsInTopic(subj, chapTitle, secTitle);
+    return cards.some(c => selectedCardIds.has(c.id));
+  };
+
+  // Checkbox selection togglers
+  const toggleSubjectSelection = (subj: string, e?: React.MouseEvent | React.ChangeEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInSubject(subj);
+    const cardIds = cards.map(c => c.id);
+    const allSelected = isSubjectAllSelected(subj);
+
+    setSelectedCardIds(prev => {
+      const next = new Set(prev);
+      if (allSelected) {
+        cardIds.forEach(id => next.delete(id));
+      } else {
+        cardIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const toggleChapterSelection = (subj: string, chapTitle: string, e?: React.MouseEvent | React.ChangeEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInChapter(subj, chapTitle);
+    const cardIds = cards.map(c => c.id);
+    const allSelected = isChapterAllSelected(subj, chapTitle);
+
+    setSelectedCardIds(prev => {
+      const next = new Set(prev);
+      if (allSelected) {
+        cardIds.forEach(id => next.delete(id));
+      } else {
+        cardIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const toggleTopicSelection = (subj: string, chapTitle: string, secTitle: string, e?: React.MouseEvent | React.ChangeEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInTopic(subj, chapTitle, secTitle);
+    const cardIds = cards.map(c => c.id);
+    const allSelected = isTopicAllSelected(subj, chapTitle, secTitle);
+
+    setSelectedCardIds(prev => {
+      const next = new Set(prev);
+      if (allSelected) {
+        cardIds.forEach(id => next.delete(id));
+      } else {
+        cardIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  // Group level Deletion handlers
+  const handleDeleteSubject = (subj: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInSubject(subj);
+    const cardIds = cards.map(c => c.id);
+    if (cardIds.length === 0) return;
+    setConfirmModal({
+      isOpen: true,
+      title: `Delete Subject "${subj}"`,
+      message: `Are you sure you want to delete all ${cardIds.length} card(s) in Subject "${subj}"?`,
+      idsToDelete: cardIds
+    });
+  };
+
+  const handleDeleteChapter = (subj: string, chapTitle: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInChapter(subj, chapTitle);
+    const cardIds = cards.map(c => c.id);
+    if (cardIds.length === 0) return;
+    setConfirmModal({
+      isOpen: true,
+      title: `Delete Chapter "${chapTitle}"`,
+      message: `Are you sure you want to delete all ${cardIds.length} card(s) in Chapter "${chapTitle}"?`,
+      idsToDelete: cardIds
+    });
+  };
+
+  const handleDeleteTopic = (subj: string, chapTitle: string, secTitle: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const cards = getCardsInTopic(subj, chapTitle, secTitle);
+    const cardIds = cards.map(c => c.id);
+    if (cardIds.length === 0) return;
+    setConfirmModal({
+      isOpen: true,
+      title: `Delete Topic "${secTitle}"`,
+      message: `Are you sure you want to delete all ${cardIds.length} card(s) in Topic "${secTitle}"?`,
+      idsToDelete: cardIds
+    });
+  };
+
+  const handleDeleteSingleCard = (cardId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setConfirmModal({
+      isOpen: true,
+      title: "Delete Flashcard",
+      message: "Are you sure you want to delete this flashcard?",
+      idsToDelete: [cardId]
+    });
+  };
   
   // Manual card inputs
   const [newFront, setNewFront] = useState('');
@@ -998,26 +1179,58 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                     });
                   });
 
+                  const subjSelected = isSubjectAllSelected(subj);
+                  const subjPartial = isSubjectSomeSelected(subj) && !subjSelected;
+
                   return (
-                    <div key={subj} className="border border-brand-navy/5 rounded-lg overflow-hidden">
+                    <div key={subj} className="border border-brand-navy/10 rounded-lg overflow-hidden bg-white shadow-2xs">
                       {/* Subject Header */}
-                      <button
-                        onClick={() => toggleSubj(subj)}
-                        className="w-full text-left p-2.5 bg-brand-cream/80 hover:bg-brand-cream flex items-center justify-between text-xs font-bold text-brand-navy transition"
-                      >
-                        <span className="flex items-center gap-1.5 font-sans">
-                          <span className="text-[14px]">📁</span>
-                          {subj}
-                        </span>
-                        <span className="flex items-center gap-2">
+                      <div className="w-full p-2.5 bg-brand-cream/80 hover:bg-brand-cream flex items-center justify-between text-xs font-bold text-brand-navy transition">
+                        <div className="flex items-center gap-2 font-sans truncate pr-2">
+                          <input
+                            type="checkbox"
+                            checked={subjSelected}
+                            ref={(el) => {
+                              if (el) {
+                                el.indeterminate = subjPartial;
+                              }
+                            }}
+                            onChange={(e) => toggleSubjectSelection(subj, e)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-4 h-4 rounded border-gray-300 text-brand-navy accent-brand-navy focus:ring-brand-navy cursor-pointer shrink-0"
+                            title="Select all cards in this Subject"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSubj(subj)}
+                            className="flex items-center gap-1.5 cursor-pointer truncate hover:underline text-left"
+                          >
+                            <span className="text-[14px]">📁</span>
+                            <span className="truncate">{subj}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
                           <span className="text-[10px] font-mono bg-brand-navy text-brand-gold px-1.5 py-0.5 rounded-full font-bold">
                             {subjCardCount} Cards
                           </span>
-                          <span className="text-[10px] text-gray-400">
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteSubject(subj, e)}
+                            className="p-1 text-red-600 hover:bg-red-100/60 rounded transition cursor-pointer border border-transparent hover:border-red-200"
+                            title={`Delete Subject "${subj}" and all ${subjCardCount} cards`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleSubj(subj)}
+                            className="text-[10px] text-gray-400 hover:text-brand-navy p-1 cursor-pointer"
+                          >
                             {isSubjExpanded ? '▼' : '▶'}
-                          </span>
-                        </span>
-                      </button>
+                          </button>
+                        </div>
+                      </div>
 
                       {/* Subject Content */}
                       {isSubjExpanded && (
@@ -1036,24 +1249,39 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                             const matchingChap = chapters.find(c => c.title === chapTitle);
                             const chapId = matchingChap?.id;
 
+                            const chapSelected = isChapterAllSelected(subj, chapTitle);
+                            const chapPartial = isChapterSomeSelected(subj, chapTitle) && !chapSelected;
+
                             return (
-                              <div key={chapTitle} className="border border-brand-navy/5 rounded">
+                              <div key={chapTitle} className="border border-brand-navy/5 rounded bg-gray-50/50">
                                 {/* Chapter Row */}
                                 <div className="w-full flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition p-1.5 gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleChap(chapKey)}
-                                    className="flex-1 text-left flex items-center gap-1.5 text-[11px] font-semibold text-brand-slate transition truncate cursor-pointer"
-                                  >
-                                    <span className="text-[12px] shrink-0">📖</span>
-                                    <span className="truncate">{chapTitle}</span>
-                                    <span className="text-[9px] font-mono bg-brand-slate/40 text-brand-teal px-1 rounded font-bold shrink-0">
-                                      {chapCardCount}
-                                    </span>
-                                    <span className="text-[9px] text-gray-400 shrink-0">
-                                      {isChapExpanded ? '▼' : '▶'}
-                                    </span>
-                                  </button>
+                                  <div className="flex items-center gap-2 flex-1 min-w-0 pr-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={chapSelected}
+                                      ref={(el) => {
+                                        if (el) {
+                                          el.indeterminate = chapPartial;
+                                        }
+                                      }}
+                                      onChange={(e) => toggleChapterSelection(subj, chapTitle, e)}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="w-3.5 h-3.5 rounded border-gray-300 text-brand-navy accent-brand-navy focus:ring-brand-navy cursor-pointer shrink-0"
+                                      title="Select all cards in this Chapter"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleChap(chapKey)}
+                                      className="flex-1 text-left flex items-center gap-1.5 text-[11px] font-semibold text-brand-slate transition truncate cursor-pointer hover:underline"
+                                    >
+                                      <span className="text-[12px] shrink-0">📖</span>
+                                      <span className="truncate">{chapTitle}</span>
+                                      <span className="text-[9px] font-mono bg-brand-slate/40 text-brand-teal px-1 rounded font-bold shrink-0">
+                                        {chapCardCount}
+                                      </span>
+                                    </button>
+                                  </div>
 
                                   {chapCardCount > 0 && (
                                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1076,26 +1304,18 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                       )}
                                       <button
                                         type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          const chapCardsList: any[] = [];
-                                          Object.values(chapTree).forEach((sec: any) => {
-                                            chapCardsList.push(...sec);
-                                          });
-                                          const chapCardIds = chapCardsList.map(c => c.id);
-                                          if (chapCardIds.length === 0) return;
-                                          if (window.confirm(`Are you sure you want to delete all ${chapCardIds.length} cards in the chapter "${chapTitle}"?`)) {
-                                            if (onDeleteMultipleFlashcards) {
-                                              onDeleteMultipleFlashcards(chapCardIds);
-                                            } else {
-                                              chapCardIds.forEach(id => onDeleteFlashcard(id));
-                                            }
-                                          }
-                                        }}
+                                        onClick={(e) => handleDeleteChapter(subj, chapTitle, e)}
                                         className="p-1 text-red-600 hover:bg-red-50 rounded transition cursor-pointer border border-transparent hover:border-red-100"
-                                        title="Delete all cards in this chapter"
+                                        title={`Delete Chapter "${chapTitle}" and all ${chapCardCount} cards`}
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleChap(chapKey)}
+                                        className="text-[9px] text-gray-400 hover:text-brand-navy p-1 cursor-pointer"
+                                      >
+                                        {isChapExpanded ? '▼' : '▶'}
                                       </button>
                                     </div>
                                   )}
@@ -1109,26 +1329,58 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                       const secKey = `${subj}::${chapTitle}::${secTitle}`;
                                       const isSecExpanded = !!expandedSecs[secKey];
 
+                                      const secSelected = isTopicAllSelected(subj, chapTitle, secTitle);
+                                      const secPartial = isTopicSomeSelected(subj, chapTitle, secTitle) && !secSelected;
+
                                       return (
                                         <div key={secTitle} className="space-y-1">
                                           {/* Section Header */}
-                                          <button
-                                            onClick={() => toggleSec(secKey)}
-                                            className="w-full text-left py-1 px-1.5 rounded hover:bg-gray-50 flex items-center justify-between text-[10px] text-gray-600 font-medium transition"
-                                          >
-                                            <span className="flex items-center gap-1 font-sans truncate pr-4">
-                                              <span className="text-[10px]">📑</span>
-                                              <span className="truncate">{secTitle}</span>
-                                            </span>
-                                            <span className="flex items-center gap-1 shrink-0">
+                                          <div className="w-full py-1 px-1.5 rounded hover:bg-gray-50 flex items-center justify-between text-[10px] text-gray-600 font-medium transition">
+                                            <div className="flex items-center gap-1.5 font-sans truncate pr-2 min-w-0 flex-1">
+                                              <input
+                                                type="checkbox"
+                                                checked={secSelected}
+                                                ref={(el) => {
+                                                  if (el) {
+                                                    el.indeterminate = secPartial;
+                                                  }
+                                                }}
+                                                onChange={(e) => toggleTopicSelection(subj, chapTitle, secTitle, e)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="w-3 h-3 rounded border-gray-300 text-brand-navy accent-brand-navy focus:ring-brand-navy cursor-pointer shrink-0"
+                                                title="Select all cards in this Topic"
+                                              />
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleSec(secKey)}
+                                                className="flex items-center gap-1 truncate text-left cursor-pointer hover:underline"
+                                              >
+                                                <span className="text-[10px]">📑</span>
+                                                <span className="truncate">{secTitle}</span>
+                                              </button>
+                                            </div>
+
+                                            <div className="flex items-center gap-1.5 shrink-0">
                                               <span className="text-[9px] font-mono text-gray-400 font-bold">
                                                 ({secCards.length})
                                               </span>
-                                              <span className="text-[8px] text-gray-400">
+                                              <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteTopic(subj, chapTitle, secTitle, e)}
+                                                className="p-0.5 text-red-600 hover:bg-red-50 rounded transition cursor-pointer border border-transparent hover:border-red-100"
+                                                title={`Delete Topic "${secTitle}" and all ${secCards.length} cards`}
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleSec(secKey)}
+                                                className="text-[8px] text-gray-400 hover:text-brand-navy p-0.5 cursor-pointer"
+                                              >
                                                 {isSecExpanded ? '▼' : '▶'}
-                                              </span>
-                                            </span>
-                                          </button>
+                                              </button>
+                                            </div>
+                                          </div>
 
                                           {/* Section Cards */}
                                           {isSecExpanded && (
@@ -1157,12 +1409,8 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                                   </div>
 
                                                   <button
-                                                    onClick={() => {
-                                                      if (window.confirm("Are you sure you want to delete this card?")) {
-                                                        onDeleteFlashcard(card.id);
-                                                      }
-                                                    }}
-                                                    className="text-red-700 hover:bg-red-50 p-1 rounded transition shrink-0 border border-transparent hover:border-red-100"
+                                                    onClick={(e) => handleDeleteSingleCard(card.id, e)}
+                                                    className="text-red-700 hover:bg-red-50 p-1 rounded transition shrink-0 border border-transparent hover:border-red-100 cursor-pointer"
                                                     title="Delete recall card"
                                                   >
                                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1319,6 +1567,39 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Deletion */}
+      {confirmModal?.isOpen && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fade-in text-left">
+          <div className="bg-white border border-brand-navy/15 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl relative">
+            <div className="flex items-center gap-3 border-b border-brand-navy/10 pb-3">
+              <div className="p-2.5 bg-red-100 text-red-600 rounded-xl border border-red-200 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-serif font-bold text-base text-brand-navy">{confirmModal.title}</h3>
+                <p className="text-xs text-gray-600 leading-relaxed mt-0.5">{confirmModal.message}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmModal(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 transition cursor-pointer border border-gray-200"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleExecuteDelete}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

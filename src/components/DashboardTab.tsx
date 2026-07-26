@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Search, BookOpen, Clock, Calendar, Flame, AlertCircle, 
   Bookmark, ChevronRight, GraduationCap, ArrowRight, CheckCircle2,
-  Plus, Trash2, Check, ChevronLeft, CalendarDays, ListTodo, Sparkles, Target, Trophy
+  Plus, Trash2, Check, ChevronLeft, CalendarDays, ListTodo, Sparkles, Target, Trophy, Lock
 } from 'lucide-react';
 import { UPSCState, Chapter, Topic, Bookmark as BookmarkType, PlannerTask, DailyPlanner, PersonalGoal } from '../types';
+import AwareWolfLogo from './AwareWolfLogo';
 
 interface DashboardTabProps {
   state: UPSCState;
@@ -90,13 +91,93 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
     }
   }, [goalFolderId, state.chapters]);
   
-  // Set default calendar focus on June 2026
-  const [currentYear, setCurrentYear] = useState<number>(2026);
-  const [currentMonth, setCurrentMonth] = useState<number>(5); // 0-indexed, so June is 5
+  // Set default calendar focus on current month/year
+  const [currentYear, setCurrentYear] = useState<number>(new Date().getFullYear());
+  const [currentMonth, setCurrentMonth] = useState<number>(new Date().getMonth());
 
   const planner = state.planner || {};
   const personalGoals = state.personalGoals || [];
   const leitnerStreakState = state.leitnerStreak || { streak: 4 }; // Initialized streak
+
+  // Carry Over Prompt State
+  const [showCarryOverModal, setShowCarryOverModal] = useState<boolean>(true);
+
+  // Collect incomplete tasks from days before today
+  const incompletePastTasks = useMemo(() => {
+    const items: Array<{ dateStr: string; task: PlannerTask }> = [];
+    Object.entries(planner).forEach(([dStr, dayPlan]) => {
+      if (dStr < todayStr && dayPlan?.targets) {
+        dayPlan.targets.forEach(t => {
+          if (!t.completed && !t.carriedOver && !t.dismissedCarryOver) {
+            items.push({ dateStr: dStr, task: t });
+          }
+        });
+      }
+    });
+    return items;
+  }, [planner, todayStr]);
+
+  const handleCarryOverAllToToday = () => {
+    if (!onUpdateState || incompletePastTasks.length === 0) return;
+    const currentPlanner = { ...planner };
+
+    const todayPlanner = currentPlanner[todayStr]
+      ? { ...currentPlanner[todayStr], targets: [...currentPlanner[todayStr].targets] }
+      : { date: todayStr, targets: [] };
+
+    incompletePastTasks.forEach(({ dateStr, task }) => {
+      // Add copy to today
+      const newTask: PlannerTask = {
+        id: Math.random().toString(36).substring(2, 11),
+        text: task.text,
+        completed: false,
+        chapterId: task.chapterId,
+        subject: task.subject,
+        subsection: task.subsection,
+        carriedOver: true
+      };
+      todayPlanner.targets.push(newTask);
+
+      // Mark original task as carriedOver
+      if (currentPlanner[dateStr]) {
+        currentPlanner[dateStr] = {
+          ...currentPlanner[dateStr],
+          targets: currentPlanner[dateStr].targets.map(t =>
+            t.id === task.id ? { ...t, carriedOver: true } : t
+          )
+        };
+      }
+    });
+
+    currentPlanner[todayStr] = todayPlanner;
+    onUpdateState({
+      ...state,
+      planner: currentPlanner
+    });
+    setShowCarryOverModal(false);
+  };
+
+  const handleDismissCarryOver = () => {
+    if (!onUpdateState || incompletePastTasks.length === 0) return;
+    const currentPlanner = { ...planner };
+
+    incompletePastTasks.forEach(({ dateStr, task }) => {
+      if (currentPlanner[dateStr]) {
+        currentPlanner[dateStr] = {
+          ...currentPlanner[dateStr],
+          targets: currentPlanner[dateStr].targets.map(t =>
+            t.id === task.id ? { ...t, dismissedCarryOver: true } : t
+          )
+        };
+      }
+    });
+
+    onUpdateState({
+      ...state,
+      planner: currentPlanner
+    });
+    setShowCarryOverModal(false);
+  };
 
   // Pre-populate data if empty
   useEffect(() => {
@@ -108,10 +189,10 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
     const updatedPlanner = { ...currentPlanner };
     let updatedGoals = [...currentGoals];
 
-    // Initialize today June 25, 2026 with user requested targets
+    // Initialize today with default targets
     if (Object.keys(currentPlanner).length === 0) {
-      updatedPlanner["2026-06-25"] = {
-        date: "2026-06-25",
+      updatedPlanner[todayStr] = {
+        date: todayStr,
         targets: [
           { id: 't1', text: 'Chapter 18 President', completed: false },
           { id: 't2', text: 'MCQ practice', completed: false },
@@ -132,7 +213,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
         ...state,
         planner: updatedPlanner,
         personalGoals: updatedGoals,
-        leitnerStreak: state.leitnerStreak || { streak: 4, lastReviewedDate: "2026-06-24" }
+        leitnerStreak: state.leitnerStreak || { streak: 4, lastReviewedDate: todayStr }
       });
     }
   }, []);
@@ -148,6 +229,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
 
   // Planner Mutators
   const handleToggleTask = (dateStr: string, taskId: string) => {
+    if (dateStr < todayStr) return; // Prevent modifying past date targets
     if (!onUpdateState) return;
     const currentPlanner = { ...planner };
     const existingDayPlanner = currentPlanner[dateStr];
@@ -227,6 +309,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
     subject?: string, 
     subsection?: string
   ) => {
+    if (dateStr < todayStr) return; // Prevent adding goals/plans for past dates
     if (!text.trim() || !onUpdateState) return;
     const currentPlanner = { ...planner };
     const existingDayPlanner = currentPlanner[dateStr];
@@ -253,6 +336,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
   };
 
   const handleDeleteTask = (dateStr: string, taskId: string) => {
+    if (dateStr < todayStr) return; // Prevent deleting past date targets
     if (!onUpdateState) return;
     const currentPlanner = { ...planner };
     const existingDayPlanner = currentPlanner[dateStr];
@@ -271,6 +355,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
   };
 
   const handleToggleLeitnerCompleted = (dateStr: string) => {
+    if (dateStr < todayStr) return; // Prevent toggling Leitner revision on past dates
     if (!onUpdateState) return;
     const currentPlanner = { ...planner };
     const existingDayPlanner = currentPlanner[dateStr];
@@ -553,61 +638,6 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
           </div>
         </div>
       </div>
-
-      {/* Intelligent Daily Study Queue */}
-      {intelligentQueue.length > 0 && (
-        <div id="intelligent_daily_queue" className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] space-y-4 animate-fade-in shadow-3xs">
-          <div className="flex justify-between items-center border-b border-[var(--bd)] pb-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-[var(--gd)] animate-pulse" />
-              <div>
-                <h2 className="font-serif font-bold text-base text-[var(--t1)]">Intelligent Study Queue</h2>
-                <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--t3)] font-mono">Algorithmic study recommendations for optimized UPSC preparation</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {intelligentQueue.map(item => (
-              <div 
-                key={item.id} 
-                className="bg-[var(--ra)]/40 hover:bg-[var(--ra)] border border-[var(--bd)] rounded-2xl p-4 flex flex-col justify-between gap-4 transition duration-200"
-              >
-                <div className="space-y-1.5 text-left">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--gd)]/10 text-[var(--gd)] border border-[var(--gd)]/20">
-                      {item.meta}
-                    </span>
-                    {item.subject && (
-                      <span className="text-[9px] font-mono text-[var(--t3)] uppercase font-semibold">
-                        {item.subject}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="font-serif font-bold text-xs sm:text-sm text-[var(--t1)] leading-snug line-clamp-1">{item.title}</h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--t2)] font-serif leading-relaxed line-clamp-2">{item.subtitle}</p>
-                </div>
-
-                <div className="flex justify-end pt-1">
-                  <button
-                    onClick={() => {
-                      if (item.type === 'leitner') {
-                        onNavigateToLeitner();
-                      } else if (item.chapterId) {
-                        onNavigateToChapter(item.chapterId, item.topicId, item.tabId);
-                      }
-                    }}
-                    className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-[var(--gd)] hover:text-[var(--gd)]/80 tracking-wider transition cursor-pointer"
-                  >
-                    <span>Launch Segment</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Scholar's Journal & Planner (Monthly/Weekly style) */}
       <div id="scholars_journal_planner" className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] space-y-4">
@@ -901,19 +931,21 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                 {(!planner[selectedDateStr] || planner[selectedDateStr].targets.length === 0) ? (
                   <div className="py-4 text-center border border-dashed border-[var(--bd)] rounded-xl space-y-1 bg-[var(--sur)]">
                     <p className="text-xs text-[var(--t3)] italic">No specific targets set for this day.</p>
-                    <button 
-                      onClick={() => {
-                        const defTargets = [
-                          'Chapter 18 President reading',
-                          'Solve MCQs on Executive powers',
-                          'Mains question answer draft'
-                        ];
-                        defTargets.forEach(t => handleAddTask(selectedDateStr, t));
-                      }}
-                      className="text-[10px] text-[var(--gd)] font-bold uppercase tracking-wider hover:underline cursor-pointer"
-                    >
-                      + Autofill default study targets
-                    </button>
+                    {selectedDateStr >= todayStr && (
+                      <button 
+                        onClick={() => {
+                          const defTargets = [
+                            'Chapter 18 President reading',
+                            'Solve MCQs on Executive powers',
+                            'Mains question answer draft'
+                          ];
+                          defTargets.forEach(t => handleAddTask(selectedDateStr, t));
+                        }}
+                        className="text-[10px] text-[var(--gd)] font-bold uppercase tracking-wider hover:underline cursor-pointer"
+                      >
+                        + Autofill default study targets
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -924,7 +956,10 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                       >
                         <button
                           onClick={() => handleToggleTask(selectedDateStr, task.id)}
-                          className="flex items-start gap-3 flex-1 text-left cursor-pointer"
+                          disabled={selectedDateStr < todayStr}
+                          className={`flex items-start gap-3 flex-1 text-left ${
+                            selectedDateStr < todayStr ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                          }`}
                         >
                           <div className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition shrink-0 ${
                             task.completed 
@@ -939,136 +974,147 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                             {task.text}
                           </span>
                         </button>
-                        <button
-                          onClick={() => handleDeleteTask(selectedDateStr, task.id)}
-                          className="text-[var(--t3)] hover:text-red-500 opacity-60 hover:opacity-100 transition p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {selectedDateStr >= todayStr && (
+                          <button
+                            onClick={() => handleDeleteTask(selectedDateStr, task.id)}
+                            className="text-[var(--t3)] hover:text-red-500 opacity-60 hover:opacity-100 transition p-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 )}
 
-                {/* Switch between Structured and Custom */}
-                <div className="flex border border-[var(--bd)] rounded-xl overflow-hidden bg-[var(--ra)] p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setGoalOption('structured')}
-                    className={`flex-1 py-1.5 font-bold uppercase rounded-lg transition cursor-pointer ${
-                      goalOption === 'structured' 
-                        ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' 
-                        : 'text-[var(--t2)] hover:text-[var(--t1)]'
-                    }`}
-                  >
-                    Structured Goal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGoalOption('custom')}
-                    className={`flex-1 py-1.5 font-bold uppercase rounded-lg transition cursor-pointer ${
-                      goalOption === 'custom' 
-                        ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' 
-                        : 'text-[var(--t2)] hover:text-[var(--t1)]'
-                    }`}
-                  >
-                    Custom Goal
-                  </button>
-                </div>
-
-                {goalOption === 'structured' ? (
-                  <div className="space-y-3 bg-[var(--ra)]/30 border border-[var(--bd)] p-4 rounded-2xl animate-fade-in">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div className="space-y-1 text-left">
-                        <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Subject</label>
-                        <select
-                          value={goalFolderId}
-                          onChange={(e) => setGoalFolderId(e.target.value)}
-                          className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none"
-                        >
-                          {state.folders.map(f => (
-                            <option key={f.id} value={f.id}>{f.name}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1 text-left">
-                        <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Chapter</label>
-                        <select
-                          value={goalChapterId}
-                          onChange={(e) => setGoalChapterId(e.target.value)}
-                          className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none"
-                        >
-                          {state.chapters.filter(c => c.folderId === goalFolderId).map(c => (
-                            <option key={c.id} value={c.id}>{c.title}</option>
-                          ))}
-                          {state.chapters.filter(c => c.folderId === goalFolderId).length === 0 && (
-                            <option value="">No chapters loaded</option>
-                          )}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1 text-left">
-                        <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Subsection</label>
-                        <select
-                          value={goalSubsection}
-                          onChange={(e) => setGoalSubsection(e.target.value)}
-                          className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none focus:border-[var(--gd)] focus:ring-2 focus:ring-[var(--gd)]/20 hover:border-[var(--gd)]/40 transition-all duration-150 cursor-pointer shadow-xs"
-                        >
-                          {['ALL', 'Read Section', 'Lesson Slides', 'Key Concepts', 'Flashcards', 'PYQs', 'MCQ Practice', 'Mains Answer Draft', 'Current Affairs', 'Notes'].map(sub => (
-                            <option key={sub} value={sub}>{sub}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const folder = state.folders.find(f => f.id === goalFolderId);
-                        const chapter = state.chapters.find(c => c.id === goalChapterId);
-                        if (!folder || !chapter) return;
-                        
-                        if (goalSubsection === 'ALL') {
-                          const taskText = `${chapter.title}- ALL`;
-                          handleAddTask(selectedDateStr, taskText, chapter.id, folder.name, 'ALL');
-                        } else {
-                          const taskText = `[${goalSubsection}] ${folder.name}: ${chapter.title}`;
-                          handleAddTask(selectedDateStr, taskText, chapter.id, folder.name, goalSubsection);
-                        }
-                      }}
-                      disabled={!goalChapterId}
-                      className="w-full bg-[var(--gd)] text-[var(--bg)] py-2 px-3 rounded-xl text-xs uppercase font-bold tracking-wider hover:opacity-90 transition flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add Structured Goal</span>
-                    </button>
+                {selectedDateStr < todayStr ? (
+                  <div className="bg-[var(--sur)] p-3 rounded-xl border border-[var(--bd)] text-center text-xs text-[var(--t3)] font-mono flex items-center justify-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>Past Date View ({selectedDateStr}): Previous goals cannot be added or modified.</span>
                   </div>
                 ) : (
-                  <form 
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (newTaskText.trim()) {
-                        handleAddTask(selectedDateStr, newTaskText);
-                        setNewTaskText('');
-                      }
-                    }}
-                    className="flex gap-2 animate-fade-in"
-                  >
-                    <input
-                      type="text"
-                      placeholder="Add target (e.g. Chapter 18 President, MCQ practice)..."
-                      value={newTaskText}
-                      onChange={(e) => setNewTaskText(e.target.value)}
-                      className="flex-1 bg-[var(--sur)] text-xs text-[var(--t1)] border border-[var(--bd)] rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-[var(--gd)]"
-                    />
-                    <button
-                      type="submit"
-                      className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-3 py-2 rounded-xl text-xs font-bold uppercase transition flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </form>
+                  <>
+                    {/* Switch between Structured and Custom */}
+                    <div className="flex border border-[var(--bd)] rounded-xl overflow-hidden bg-[var(--ra)] p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setGoalOption('structured')}
+                        className={`flex-1 py-1.5 font-bold uppercase rounded-lg transition cursor-pointer ${
+                          goalOption === 'structured' 
+                            ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' 
+                            : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                        }`}
+                      >
+                        Structured Goal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGoalOption('custom')}
+                        className={`flex-1 py-1.5 font-bold uppercase rounded-lg transition cursor-pointer ${
+                          goalOption === 'custom' 
+                            ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' 
+                            : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                        }`}
+                      >
+                        Custom Goal
+                      </button>
+                    </div>
+
+                    {goalOption === 'structured' ? (
+                      <div className="space-y-3 bg-[var(--ra)]/30 border border-[var(--bd)] p-4 rounded-2xl animate-fade-in">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="space-y-1 text-left">
+                            <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Subject</label>
+                            <select
+                              value={goalFolderId}
+                              onChange={(e) => setGoalFolderId(e.target.value)}
+                              className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none"
+                            >
+                              {state.folders.map(f => (
+                                <option key={f.id} value={f.id}>{f.name}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="space-y-1 text-left">
+                            <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Chapter</label>
+                            <select
+                              value={goalChapterId}
+                              onChange={(e) => setGoalChapterId(e.target.value)}
+                              className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none"
+                            >
+                              {state.chapters.filter(c => c.folderId === goalFolderId).map(c => (
+                                <option key={c.id} value={c.id}>{c.title}</option>
+                              ))}
+                              {state.chapters.filter(c => c.folderId === goalFolderId).length === 0 && (
+                                <option value="">No chapters loaded</option>
+                              )}
+                            </select>
+                          </div>
+
+                          <div className="space-y-1 text-left">
+                            <label className="text-[9px] uppercase font-bold text-[var(--t3)] font-mono">Subsection</label>
+                            <select
+                              value={goalSubsection}
+                              onChange={(e) => setGoalSubsection(e.target.value)}
+                              className="w-full bg-[var(--sur)] text-xs text-[var(--t1)] p-2 rounded-lg border border-[var(--bd)] outline-none focus:border-[var(--gd)] focus:ring-2 focus:ring-[var(--gd)]/20 hover:border-[var(--gd)]/40 transition-all duration-150 cursor-pointer shadow-xs"
+                            >
+                              {['ALL', 'Read Section', 'Lesson Slides', 'Key Concepts', 'Flashcards', 'PYQs', 'MCQ Practice', 'Mains Answer Draft', 'Current Affairs', 'Notes'].map(sub => (
+                                <option key={sub} value={sub}>{sub}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const folder = state.folders.find(f => f.id === goalFolderId);
+                            const chapter = state.chapters.find(c => c.id === goalChapterId);
+                            if (!folder || !chapter) return;
+                            
+                            if (goalSubsection === 'ALL') {
+                              const taskText = `${chapter.title}- ALL`;
+                              handleAddTask(selectedDateStr, taskText, chapter.id, folder.name, 'ALL');
+                            } else {
+                              const taskText = `[${goalSubsection}] ${folder.name}: ${chapter.title}`;
+                              handleAddTask(selectedDateStr, taskText, chapter.id, folder.name, goalSubsection);
+                            }
+                          }}
+                          disabled={!goalChapterId}
+                          className="w-full bg-[var(--gd)] text-[var(--bg)] py-2 px-3 rounded-xl text-xs uppercase font-bold tracking-wider hover:opacity-90 transition flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Add Structured Goal</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <form 
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (newTaskText.trim()) {
+                            handleAddTask(selectedDateStr, newTaskText);
+                            setNewTaskText('');
+                          }
+                        }}
+                        className="flex gap-2 animate-fade-in"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Add target (e.g. Chapter 18 President, MCQ practice)..."
+                          value={newTaskText}
+                          onChange={(e) => setNewTaskText(e.target.value)}
+                          className="flex-1 bg-[var(--sur)] text-xs text-[var(--t1)] border border-[var(--bd)] rounded-xl px-3 py-2 focus:outline-none focus:ring-1 focus:ring-[var(--gd)]"
+                        />
+                        <button
+                          type="submit"
+                          className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-3 py-2 rounded-xl text-xs font-bold uppercase transition flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </form>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -1088,10 +1134,13 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                 <button
                   id="leitner_toggle_btn"
                   onClick={() => handleToggleLeitnerCompleted(selectedDateStr)}
+                  disabled={selectedDateStr < todayStr}
                   className={`w-full flex items-center justify-center gap-2 py-2.5 px-3 border rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer active:scale-[0.98] hover:shadow-xs ${
                     planner[selectedDateStr]?.leitnerCompleted
                       ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30 font-semibold shadow-xs'
-                      : 'bg-[var(--ra)] text-[var(--t2)] border-[var(--bd)] hover:bg-[var(--sur)] hover:text-[var(--gd)] hover:border-[var(--gd)]/40 shadow-3xs'
+                      : selectedDateStr < todayStr 
+                        ? 'bg-[var(--ra)] text-[var(--t3)] border-[var(--bd)] cursor-not-allowed opacity-60'
+                        : 'bg-[var(--ra)] text-[var(--t2)] border-[var(--bd)] hover:bg-[var(--sur)] hover:text-[var(--gd)] hover:border-[var(--gd)]/40 shadow-3xs'
                   }`}
                 >
                   <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
@@ -1100,9 +1149,11 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                     {planner[selectedDateStr]?.leitnerCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                   </div>
                   <span>
-                    {planner[selectedDateStr]?.leitnerCompleted 
-                      ? '✓ Leitner Spaced-Revision Completed Today' 
-                      : 'Mark Leitner Revision Completed for Today'
+                    {selectedDateStr < todayStr
+                      ? (planner[selectedDateStr]?.leitnerCompleted ? '✓ Leitner Spaced-Revision Was Completed' : 'Leitner Revision (Past Date Read-Only)')
+                      : planner[selectedDateStr]?.leitnerCompleted 
+                        ? '✓ Leitner Spaced-Revision Completed Today' 
+                        : 'Mark Leitner Revision Completed for Today'
                     }
                   </span>
                 </button>
@@ -1110,6 +1161,72 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
             </div>
           </div>
         </div>
+      </div>
+
+      {/* AwareWolf's Cards Due & Intelligence Queue (Compact & Fun) */}
+      <div id="awarewolf_cards_due_deck" className="bg-[var(--sur)] p-4 sm:p-5 rounded-3xl border border-[var(--bd)] space-y-3.5 animate-fade-in shadow-xs">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-[var(--bd)] pb-3">
+          <div className="flex items-center gap-3">
+            <AwareWolfLogo size="sm" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-serif font-bold text-base text-[var(--t1)]">AwareWolf's Recommended Focus</h2>
+                <span className="text-[9px] font-mono font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30 px-2 py-0.5 rounded-full uppercase">
+                  {dueCards.length > 0 ? `${dueCards.length} Cards Due Today` : 'Memory Queue Optimal'}
+                </span>
+              </div>
+              <p className="text-[10px] text-[var(--t3)] font-mono">AwareWolf's sharp-focused daily revision targets & active recall deck</p>
+            </div>
+          </div>
+
+          <button
+            onClick={onNavigateToLeitner}
+            className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition self-start sm:self-auto cursor-pointer shadow-3xs"
+          >
+            <Sparkles className="w-3.5 h-3.5 fill-[var(--bg)]" />
+            <span>Launch Memory Deck ({dueCards.length})</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Compact 1-row responsive grid */}
+        {intelligentQueue.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {intelligentQueue.map(item => (
+              <div 
+                key={item.id} 
+                onClick={() => {
+                  if (item.type === 'leitner') {
+                    onNavigateToLeitner();
+                  } else if (item.chapterId) {
+                    onNavigateToChapter(item.chapterId, item.topicId, item.tabId);
+                  }
+                }}
+                className="bg-[var(--ra)]/60 hover:bg-[var(--ra)] border border-[var(--bd)] hover:border-[var(--gd)]/50 rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition duration-150 cursor-pointer group text-left shadow-3xs"
+              >
+                <div className="flex justify-between items-center text-[9px] font-mono">
+                  <span className="font-bold text-[var(--gd)] bg-[var(--gd)]/10 px-2 py-0.5 rounded-md border border-[var(--gd)]/20">
+                    {item.meta}
+                  </span>
+                  {item.subject && <span className="text-[var(--t3)] font-semibold uppercase">{item.subject}</span>}
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-xs text-[var(--t1)] group-hover:text-[var(--gd)] transition line-clamp-1">{item.title}</h3>
+                  <p className="text-[10px] text-[var(--t2)] font-serif line-clamp-1 mt-0.5">{item.subtitle}</p>
+                </div>
+                <div className="flex items-center justify-end text-[9px] font-bold uppercase text-[var(--gd)] gap-1 pt-1.5 border-t border-[var(--bd)]/40">
+                  <span>Start Segment</span>
+                  <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-3 text-center bg-[var(--ra)]/30 rounded-2xl border border-dashed border-[var(--bd)] text-xs text-[var(--t2)] font-serif italic flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            <span>All memory cards and daily study targets are currently up to date!</span>
+          </div>
+        )}
       </div>
 
       {/* Grid Layout for Analytics vs Review */}
@@ -1233,34 +1350,51 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
         </div>
       </div>
 
-      {/* GS Papers Mapping Directory */}
-      <div className="space-y-3">
-        <h3 className="font-serif font-bold text-base text-[var(--t1)] border-b border-[var(--bd)] pb-1">UPSC General Studies Structure</h3>
-        <p className="text-[11px] text-[var(--t3)] font-serif italic">Click any subject card below to open its dedicated folder cabinet instantly.</p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { paper: 'GS Paper I', title: 'History & Geography', count: getSubjectCounts('History') + getSubjectCounts('Geography'), color: 'border-amber-600/40 bg-amber-500/5 hover:border-amber-500 hover:bg-amber-500/10' },
-            { paper: 'GS Paper II', title: 'Polity & Governance', count: getSubjectCounts('Polity'), color: 'border-indigo-600/40 bg-indigo-500/5 hover:border-indigo-500 hover:bg-indigo-500/10' },
-            { paper: 'GS Paper III', title: 'Economy & Environment', count: getSubjectCounts('Economy') + getSubjectCounts('Environment'), color: 'border-teal-600/40 bg-teal-500/5 hover:border-teal-500 hover:bg-teal-500/10' },
-            { paper: 'GS Paper IV', title: 'Ethics & Aptitude', count: getSubjectCounts('Science & Tech') + getSubjectCounts('General'), color: 'border-slate-600/40 bg-slate-500/5 hover:border-slate-500 hover:bg-slate-500/10' },
-          ].map((paper, idx) => (
-            <button
-              key={idx}
-              onClick={() => onNavigateToSubject?.(paper.paper)}
-              className={`p-4 rounded-3xl border border-l-4 shadow-xs text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer group w-full ${paper.color}`}
-            >
-              <h4 className="text-[10px] uppercase tracking-widest font-bold text-[var(--t1)] group-hover:text-[var(--gd)] transition duration-200">{paper.paper}</h4>
-              <p className="text-xs font-serif italic text-[var(--t2)] font-medium mt-0.5">{paper.title}</p>
-              <div className="flex justify-between items-center mt-3 pt-2 border-t border-[var(--bd)]">
-                <span className="text-[11px] text-[var(--t3)] font-mono">Mapped Materials</span>
-                <span className="bg-[var(--gd)] text-[var(--bg)] text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg">
-                  {paper.count} Ch
-                </span>
+      {/* Carry Over Prompt Modal */}
+      {showCarryOverModal && incompletePastTasks.length > 0 && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-[var(--sur)] border border-[var(--bd)] p-5 sm:p-6 rounded-2xl max-w-lg w-full space-y-4 shadow-2xl text-left">
+            <div className="flex items-center gap-3 border-b border-[var(--bd)] pb-3">
+              <div className="p-2.5 bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20 shrink-0">
+                <ListTodo className="w-5 h-5" />
               </div>
-            </button>
-          ))}
+              <div>
+                <h3 className="font-serif font-bold text-base text-[var(--t1)]">Carry Over Incomplete Tasks?</h3>
+                <p className="text-xs text-[var(--t3)]">
+                  You have {incompletePastTasks.length} goal(s) from previous days that were not marked as completed. Would you like to move them to today's schedule?
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              {incompletePastTasks.map(({ dateStr, task }) => (
+                <div key={`carry-${dateStr}-${task.id}`} className="p-2.5 bg-[var(--ra)] border border-[var(--bd)] rounded-xl flex items-center justify-between text-xs">
+                  <span className="text-[var(--t1)] font-medium">{task.text}</span>
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 bg-[var(--sur)] text-[var(--t3)] rounded border border-[var(--bd)]">
+                    {dateStr}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[var(--bd)]">
+              <button
+                onClick={handleCarryOverAllToToday}
+                className="flex-1 bg-[var(--gd)] text-[var(--bg)] py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider hover:opacity-90 transition cursor-pointer flex items-center justify-center gap-2 shadow-xs"
+              >
+                <Check className="w-4 h-4" />
+                <span>Carry Over to Today</span>
+              </button>
+              <button
+                onClick={handleDismissCarryOver}
+                className="bg-[var(--ra)] text-[var(--t2)] hover:text-[var(--t1)] py-2.5 px-4 rounded-xl text-xs font-semibold uppercase transition cursor-pointer border border-[var(--bd)]"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

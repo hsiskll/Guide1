@@ -196,29 +196,5 @@ export function segmentTextbookMarkdown(markdownText: string, targetFolderId: st
   // Finalize last elements
   finalizeCurrentChapter();
 
-  // Extract Flashcards for global Leitner deck
-  chapters.forEach((ch) => {
-    (ch.topics || []).forEach((topic) => {
-      if (topic.flashcards && Array.isArray(topic.flashcards)) {
-        topic.flashcards.forEach((tf, tfIdx) => {
-          allFlashcards.push({
-            id: `fc-seg-${ch.id}-${topic.id}-${tfIdx}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-            chapterId: ch.id,
-            topicId: topic.id,
-            chapterTitle: ch.title,
-            topicTitle: topic.title,
-            front: tf.front,
-            back: tf.back,
-            subject: ch.subject,
-            box: 1,
-            nextReviewDate: new Date().toISOString(),
-            createdAt: new Date().toISOString(),
-            streak: 0
-          });
-        });
-      }
-    });
-  });
-
-  return { chapters, flashcards: allFlashcards };
+  return { chapters, flashcards: [] };
 }

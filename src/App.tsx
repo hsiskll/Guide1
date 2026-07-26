@@ -476,17 +476,25 @@ export default function App() {
           const customChapters = (parsed.chapters || []).filter(ch => !defaultChIds.has(ch.id));
           const mergedChapters = [...DEFAULT_CHAPTERS, ...customChapters];
 
-          // Ensure default flashcards are always present, while preserving custom flashcards
-          const defaultFcIds = new Set(DEFAULT_FLASHCARDS.map(fc => fc.id));
-          const customFlashcards = (parsed.flashcards || []).filter(fc => !defaultFcIds.has(fc.id));
-          const mergedFlashcards = [...DEFAULT_FLASHCARDS, ...customFlashcards];
+          // Preserve only custom user flashcards or cards added/imported later via JSON or AI
+          const userFlashcards = (parsed.flashcards || []).filter(fc => {
+            if (fc.id.startsWith('fc-preload-') || fc.id.startsWith('fc-seg-')) {
+              return false;
+            }
+            if (fc.id.startsWith('fc-imp-') || fc.id.startsWith('fc-imported-') || fc.id.startsWith('fc-ai-') || fc.id.startsWith('fc-custom-') || fc.id.startsWith('fc-user-') || (fc.chapterId && fc.chapterId.startsWith('ch-imp-'))) {
+              return true;
+            }
+            if (/^fc-\d+$/.test(fc.id) && parseInt(fc.id.replace('fc-', ''), 10) <= 100) return false;
+            if (fc.chapterId && fc.chapterId.startsWith('ch-pol-')) return false;
+            return true;
+          });
 
           setState({
             ...INITIAL_STATE,
             ...parsed,
             folders: mergedFolders,
             chapters: mergedChapters,
-            flashcards: mergedFlashcards,
+            flashcards: userFlashcards,
             topicProgress: parsed.topicProgress || {},
             completedChapters: parsed.completedChapters || {},
             settings: {
@@ -648,7 +656,8 @@ export default function App() {
 
   const handleDeleteMultipleFlashcards = (ids: string[]) => {
     saveState(prev => {
-      const filtered = (prev.flashcards || []).filter(c => !ids.includes(c.id));
+      const idSet = new Set(ids);
+      const filtered = (prev.flashcards || []).filter(c => !idSet.has(c.id));
       return {
         ...prev,
         flashcards: filtered
@@ -974,7 +983,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <UPSCLogo size="sm" />
             <h1 className="font-serif font-bold text-sm tracking-wide">
-              CSE<span className="text-[var(--gd)]">Guide</span>
+              Aware<span className="text-[var(--gd)]">Wolf</span> CSE
             </h1>
           </div>
           <button 
@@ -1015,10 +1024,10 @@ export default function App() {
             {!sidebarCollapsed && (
               <div className="animate-fade-in">
                 <h1 className="font-serif text-lg md:text-xl font-bold tracking-wider text-[var(--t1)]">
-                  CSE<span className="text-[var(--gd)]">Guide</span>
+                  Aware<span className="text-[var(--gd)]">Wolf</span>
                 </h1>
-                <p className="text-[8px] uppercase tracking-widest text-[var(--gd)] font-bold font-mono mt-0.5">UPSC CSE Study Companion</p>
-                <span className="text-[8px] font-serif italic text-[var(--t3)] mt-2 block">"Siddhim Sansthanam Ch"</span>
+                <p className="text-[8px] uppercase tracking-widest text-[var(--gd)] font-bold font-mono mt-0.5">All-Aware UPSC Guide</p>
+                <span className="text-[8px] font-serif italic text-[var(--t3)] mt-2 block">"Sharper Intellect • Flawless Retention"</span>
               </div>
             )}
           </div>

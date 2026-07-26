@@ -19,6 +19,8 @@ import {
 import { SubjectType, Flashcard } from '../types';
 import { renderFormattedMarkdown } from '../utils/markdown';
 
+import AwareWolfLogo from './AwareWolfLogo';
+
 interface AIDrawerProps {
   sectionText: string;
   sectionTitle: string;
@@ -126,10 +128,10 @@ export default function AIDrawer({
       {/* Drawer Header */}
       <div className="bg-brand-navy text-white px-4 py-3.5 border-b border-brand-gold flex justify-between items-center shrink-0">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-brand-gold fill-brand-gold" />
+          <AwareWolfLogo size="sm" />
           <div>
-            <h3 className="font-display font-bold text-sm tracking-wide text-white uppercase">UPSC AI Copilot</h3>
-            <p className="text-[10px] text-brand-teal font-mono truncate max-w-[280px]">Active: {sectionTitle}</p>
+            <h3 className="font-display font-bold text-sm tracking-wide text-white uppercase">AwareWolf AI Copilot</h3>
+            <p className="text-[10px] text-amber-200/80 font-mono truncate max-w-[280px]">Active: {sectionTitle}</p>
           </div>
         </div>
         <button 

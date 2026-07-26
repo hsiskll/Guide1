@@ -8,6 +8,8 @@ import {
 import { callGemini } from '../utils/gemini';
 import { renderFormattedMarkdown } from '../utils/markdown';
 
+import AwareWolfLogo from './AwareWolfLogo';
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'model';
@@ -34,7 +36,7 @@ const SESSION_STORAGE_KEY = 'cseguide_chat_sessions_v1';
 const getWelcomeMessage = (): ChatMessage => ({
   id: `welcome-${Date.now()}`,
   role: 'model',
-  content: "Greetings, Aspirant. I am your **UPSC Scholar Copilot**. \n\nHow may I assist you today? I can analyze syllabus blueprints, evaluate answer strategies, or explain complex constitutional structures.",
+  content: "AWOOO! Greetings, Aspirant. I am **AwareWolf** — your all-aware UPSC Mentor & Scholar guide. 🐺✨\n\nAsk me anything! Whether you need constitutional insights, Mains answer structures, memory shortcuts, or strategy analysis, I am here with sharp focus to guide your preparation.",
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 });
 
@@ -190,10 +192,10 @@ export default function FloatingAskAI() {
       const currentSess = updatedSessionsWithUser.find(s => s.id === activeSessionId) || activeSession;
       const historyPrompt = currentSess.messages
         .filter(m => !m.id.startsWith('welcome'))
-        .map(m => `${m.role === 'user' ? 'Aspirant' : 'Scholar'}: ${m.content}`)
-        .join('\n\n') + `\n\nScholar:`;
+        .map(m => `${m.role === 'user' ? 'Aspirant' : 'AwareWolf'}: ${m.content}`)
+        .join('\n\n') + `\n\nAwareWolf:`;
 
-      const systemPrompt = `You are an expert UPSC Civil Services examination mentor and scholar. You provide deep, analytical, and highly structured answers citing relevant Articles, historical precedents, and Supreme Court judgments where appropriate. Keep your answers clear, concise, and focused on Civil Services core topics.\n\n${historyPrompt}`;
+      const systemPrompt = `You are AwareWolf (🐺 AwareWolf) — the all-aware, sharp-eyed UPSC Civil Services examination mentor and scholar. You provide deep, analytical, and highly structured answers citing relevant Articles, historical precedents, and Supreme Court judgments where appropriate. Speak with confidence, wisdom, and razor-sharp intellect as AwareWolf, keeping your answers clear, concise, and focused on Civil Services core topics.\n\n${historyPrompt}`;
 
       const aiResponse = await callGemini(systemPrompt);
 
@@ -303,10 +305,10 @@ export default function FloatingAskAI() {
                     <History className="w-4 h-4" />
                   </button>
                 )}
-                <Sparkles className="w-4 h-4 text-brand-gold animate-spin" />
+                <AwareWolfLogo size="sm" />
                 <div className="text-left">
-                  <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-brand-gold leading-none">UPSC Scholar Copilot</h3>
-                  <span className="text-[9px] text-gray-300 font-serif italic hidden sm:inline-block">GS Blueprint & Mentorship</span>
+                  <h3 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-brand-gold leading-none">AwareWolf AI</h3>
+                  <span className="text-[9px] text-amber-200/90 font-serif italic hidden sm:inline-block">The All-Aware UPSC Mentor</span>
                 </div>
               </div>
 
@@ -481,9 +483,9 @@ export default function FloatingAskAI() {
                       }`}>
                         {/* Role Header */}
                         <span className={`text-[8px] font-mono uppercase block mb-1 opacity-60 tracking-wider ${
-                          msg.role === 'user' ? 'text-brand-gold text-right' : 'text-brand-slate text-left'
+                          msg.role === 'user' ? 'text-brand-gold text-right' : 'text-amber-600 text-left font-bold flex items-center gap-1'
                         }`}>
-                          {msg.role === 'user' ? '🏛️ Aspirant' : '🎓 AI Scholar'}
+                          {msg.role === 'user' ? '🏛️ Aspirant' : '🐺 AwareWolf (All-Aware Mentor)'}
                         </span>
 
                         {/* Content */}

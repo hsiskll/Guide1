@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="100%" height="100%">
+  <!-- Background canvas for standalone SVG preview -->
+  <rect width="100%" height="100%" fill="#F5F3ED" rx="32" />
+
+  <g fill="#181818" stroke="#181818">
+    <!-- Outer Pentagon Shield Frame -->
+    <polygon 
+      points="250,48 448,192 372,452 128,452 52,192" 
+      fill="none" 
+      stroke="#181818" 
+      stroke-width="16" 
+      stroke-linejoin="miter" 
+      stroke-miterlimit="10"
+    />
+
+    <!-- Geometric Wolf Head Silhouette with Slanted Eye Cutout -->
+    <path 
+      fill-rule="evenodd" 
+      d="
+        M 244,102 
+        L 293,126 
+        L 254,168 
+        L 293,148 
+        L 326,198 
+        L 310,212 
+        L 388,268 
+        L 352,312 
+        L 296,306 
+        L 310,366 
+        L 262,336 
+        L 222,436 
+        L 222,352 
+        L 181,392 
+        L 181,308 
+        L 128,356 
+        L 181,272 
+        L 128,278 
+        L 204,228 
+        L 148,208 
+        Z 
+        M 290,216 
+        L 326,236 
+        L 294,248 
+        Z" 
+    />
+  </g>
+</svg>

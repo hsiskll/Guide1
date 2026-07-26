@@ -226,6 +226,8 @@ export interface PlannerTask {
   chapterId?: string;
   subject?: string;
   subsection?: string;
+  carriedOver?: boolean;
+  dismissedCarryOver?: boolean;
 }
 
 export interface DailyPlanner {

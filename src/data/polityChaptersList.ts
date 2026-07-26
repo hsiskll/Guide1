@@ -561,34 +561,11 @@ function getImportantArticlesForChapter(num: number): { article: string; subject
 // Generate ALL 95 Chapters as a static database
 export function loadAll95Chapters(folderId: string = "f-polity"): { chapters: Chapter[]; flashcards: Flashcard[] } {
   const chapters: Chapter[] = [];
-  const flashcards: Flashcard[] = [];
 
   for (let num = 1; num <= 95; num++) {
     const ch = generatePolityChapter(num, folderId);
     chapters.push(ch);
-
-    // Collect all generated flashcards for Leitner deck
-    ch.topics.forEach(topic => {
-      if (topic.flashcards) {
-        topic.flashcards.forEach((tf, tfIdx) => {
-          flashcards.push({
-            id: `fc-preload-${ch.id}-${topic.id}-${tfIdx}`,
-            chapterId: ch.id,
-            topicId: topic.id,
-            chapterTitle: ch.title,
-            topicTitle: topic.title,
-            front: tf.front,
-            back: tf.back,
-            subject: ch.subject,
-            box: 1,
-            nextReviewDate: new Date().toISOString(),
-            createdAt: new Date().toISOString(),
-            streak: 0
-          });
-        });
-      }
-    });
   }
 
-  return { chapters, flashcards };
+  return { chapters, flashcards: [] };
 }
