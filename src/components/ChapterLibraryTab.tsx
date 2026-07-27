@@ -8,6 +8,7 @@ import {
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import { Folder, Chapter, Topic, SubjectType, TopicProgress, Flashcard } from '../types';
+import { segmentTextbookMarkdown } from '../utils/textbookSegmenter';
 
 interface PendingImport {
   id: string;
@@ -189,7 +190,7 @@ export default function ChapterLibraryTab({
     }
   };
 
-  // Handle uploaded document file
+  // Handle uploaded document file (.pdf, .docx, .md, .txt)
   const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -197,32 +198,107 @@ export default function ChapterLibraryTab({
     setDocImporting(true);
     setDocImportError(null);
 
+    const activeFolder = folders.find(f => f.id === activeFolderId) || folders[0];
+    const targetFolderId = activeFolder?.id || 'f-misc';
+    const folderSubject = activeFolder?.subject || 'Polity';
+    const folderName = activeFolder?.name || 'Imported';
+
+    const fileNameLower = file.name.toLowerCase();
+
+    // 1. Markdown (.md) or Plain Text (.txt) files
+    if (fileNameLower.endsWith('.md') || fileNameLower.endsWith('.txt')) {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const text = event.target?.result as string;
+          if (!text || !text.trim()) {
+            throw new Error('The selected markdown or text file is empty.');
+          }
+
+          const result = segmentTextbookMarkdown(text, targetFolderId, folderSubject, file.name);
+          if (!result.chapters || result.chapters.length === 0) {
+            throw new Error('No readable chapters or topics could be extracted from this markdown file.');
+          }
+
+          let totalTopicsCount = 0;
+          result.chapters.forEach(ch => {
+            totalTopicsCount += ch.topics?.length || 0;
+            if (onImportChapter) {
+              onImportChapter(ch);
+            } else {
+              onAddChapter(ch);
+            }
+          });
+
+          const successMsg = result.chapters.length === 1
+            ? `Successfully imported "${result.chapters[0].title}" with ${totalTopicsCount} topic section(s)!`
+            : `Successfully imported ${result.chapters.length} chapters containing ${totalTopicsCount} total topics from "${file.name}"!`;
+
+          setSuccessToast(successMsg);
+          setTimeout(() => setSuccessToast(null), 6000);
+          setShowDocImportModal(false);
+        } catch (err: any) {
+          console.error('Markdown import error:', err);
+          setDocImportError(err.message || 'An error occurred while parsing the markdown file.');
+        } finally {
+          setDocImporting(false);
+        }
+      };
+
+      reader.onerror = () => {
+        setDocImportError('Failed to read the markdown file.');
+        setDocImporting(false);
+      };
+
+      reader.readAsText(file);
+      return;
+    }
+
+    // 2. PDF (.pdf) or Word (.docx) files
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
         const arrayBuffer = event.target?.result as ArrayBuffer;
         let extractedText = '';
 
-        if (file.name.toLowerCase().endsWith('.pdf')) {
+        if (fileNameLower.endsWith('.pdf')) {
           extractedText = await extractTextFromPDF(arrayBuffer);
-        } else if (file.name.toLowerCase().endsWith('.docx')) {
+        } else if (fileNameLower.endsWith('.docx')) {
           extractedText = await extractTextFromDOCX(arrayBuffer);
         } else {
-          throw new Error('Unsupported file format. Please upload a .pdf or .docx document.');
+          throw new Error('Unsupported file format. Please upload a .pdf, .docx, .md, or .txt document.');
         }
 
         if (!extractedText.trim()) {
           throw new Error('No readable text could be extracted from this document.');
         }
 
-        // Split text into paragraphs (double/multiple newlines)
+        // Try markdown segmentation first if text has structured headings
+        const segRes = segmentTextbookMarkdown(extractedText, targetFolderId, folderSubject, file.name);
+        if (segRes.chapters && segRes.chapters.length > 0 && segRes.chapters.some(c => c.topics && c.topics.length > 0)) {
+          let totalTopicsCount = 0;
+          segRes.chapters.forEach(ch => {
+            totalTopicsCount += ch.topics?.length || 0;
+            if (onImportChapter) {
+              onImportChapter(ch);
+            } else {
+              onAddChapter(ch);
+            }
+          });
+
+          setSuccessToast(`Successfully parsed and imported ${segRes.chapters.length} chapter(s) with ${totalTopicsCount} topics from "${file.name}"!`);
+          setTimeout(() => setSuccessToast(null), 6000);
+          setShowDocImportModal(false);
+          return;
+        }
+
+        // Fallback: Split text into paragraphs (double/multiple newlines)
         const paragraphs = extractedText
           .split(/\r?\n\s*\r?\n/)
           .map(p => p.trim())
           .filter(p => p.length > 20);
 
         if (paragraphs.length === 0) {
-          // Fallback: split by single newline if no double newlines
           const singleLines = extractedText
             .split(/\r?\n/)
             .map(p => p.trim())
@@ -231,10 +307,9 @@ export default function ChapterLibraryTab({
         }
 
         if (paragraphs.length === 0) {
-          throw new Error('Could not partition text into paragraphs. The document might be scanned/empty.');
+          throw new Error('Could not partition text into paragraphs. The document might be scanned or empty.');
         }
 
-        // Convert paragraphs into Topic sections
         const topics: Topic[] = paragraphs.map((para, idx) => {
           let title = para.split(/[.!?\n]/)[0].trim();
           if (title.length > 50) {
@@ -275,13 +350,9 @@ export default function ChapterLibraryTab({
           };
         });
 
-        const activeFolder = folders.find(f => f.id === activeFolderId);
-        const folderSubject = activeFolder?.subject || 'Imported';
-        const folderName = activeFolder?.name || 'Imported';
-
         const newCh: Chapter = {
           id: `ch-doc-${Date.now()}`,
-          folderId: activeFolderId || '',
+          folderId: targetFolderId,
           title: file.name.replace(/\.[^/.]+$/, ""),
           description: `Extracted from "${file.name}"`,
           subject: folderSubject,
@@ -322,6 +393,10 @@ export default function ChapterLibraryTab({
     const list: PendingImport[] = [];
     const errors: string[] = [];
 
+    const activeFolder = folders.find(f => f.id === activeFolderId) || folders[0];
+    const defaultFolderId = activeFolder?.id || 'f-misc';
+    const folderSubject = activeFolder?.subject || 'Polity';
+
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       try {
@@ -332,20 +407,57 @@ export default function ChapterLibraryTab({
           r.readAsText(file);
         });
 
-        const parsed = JSON.parse(text);
-        const importedTopics = parsed.topics || parsed.sections;
-        if (!importedTopics || !Array.isArray(importedTopics) || importedTopics.length === 0) {
-          throw new Error("Missing or empty 'topics' array inside JSON.");
+        // Check if markdown file
+        if (file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.txt')) {
+          const result = segmentTextbookMarkdown(text, defaultFolderId, folderSubject, file.name);
+          if (result.chapters && result.chapters.length > 0) {
+            result.chapters.forEach(ch => {
+              const { folderId, unsure } = findClosestFolder(ch);
+              list.push({
+                id: `pimp-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+                fileName: file.name,
+                parsedData: ch,
+                targetFolderId: folderId,
+                unsure: unsure
+              });
+            });
+            continue;
+          }
         }
 
-        const { folderId, unsure } = findClosestFolder(parsed);
-        list.push({
-          id: `pimp-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
-          fileName: file.name,
-          parsedData: parsed,
-          targetFolderId: folderId,
-          unsure: unsure
-        });
+        try {
+          const parsed = JSON.parse(text);
+          const importedTopics = parsed.topics || parsed.sections;
+          if (!importedTopics || !Array.isArray(importedTopics) || importedTopics.length === 0) {
+            throw new Error("Missing or empty 'topics' array inside JSON.");
+          }
+
+          const { folderId, unsure } = findClosestFolder(parsed);
+          list.push({
+            id: `pimp-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+            fileName: file.name,
+            parsedData: parsed,
+            targetFolderId: folderId,
+            unsure: unsure
+          });
+        } catch (jsonErr: any) {
+          // Fallback: If JSON parse failed, check if markdown
+          const result = segmentTextbookMarkdown(text, defaultFolderId, folderSubject, file.name);
+          if (result.chapters && result.chapters.length > 0) {
+            result.chapters.forEach(ch => {
+              const { folderId, unsure } = findClosestFolder(ch);
+              list.push({
+                id: `pimp-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+                fileName: file.name,
+                parsedData: ch,
+                targetFolderId: folderId,
+                unsure: unsure
+              });
+            });
+          } else {
+            throw jsonErr;
+          }
+        }
       } catch (err: any) {
         errors.push(`"${file.name}": ${err.message || 'Invalid format'}`);
       }
@@ -1603,14 +1715,14 @@ export default function ChapterLibraryTab({
         </div>
       )}
 
-      {/* DOCUMENT IMPORT MODAL (PDF & WORD) */}
+      {/* DOCUMENT IMPORT MODAL (PDF, WORD, MARKDOWN, TEXT) */}
       {showDocImportModal && (
         <div id="doc_import_modal" className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-40 backdrop-blur-xs overflow-y-auto animate-fade-in">
           <div className="bg-[var(--sur)] border border-[var(--bd)] rounded-3xl shadow-xl w-full max-w-md overflow-hidden relative text-left">
             <div className="bg-[var(--ra)] text-[var(--t1)] px-4 py-3 border-b border-[var(--bd)] flex justify-between items-center">
               <div>
                 <span className="text-[9px] uppercase tracking-widest font-bold text-[var(--gd)] font-mono">Document Parser</span>
-                <h3 className="font-serif font-bold text-sm text-[var(--t1)]">Import Document (PDF / Word)</h3>
+                <h3 className="font-serif font-bold text-sm text-[var(--t1)]">Import Document (PDF / Word / Markdown / Text)</h3>
               </div>
               <button 
                 onClick={() => {
@@ -1625,14 +1737,14 @@ export default function ChapterLibraryTab({
 
             <div className="p-5 space-y-4">
               <p className="text-xs text-[var(--t2)] font-serif leading-relaxed">
-                Upload any <strong>PDF (.pdf)</strong> or <strong>Word (.docx)</strong> document. We will parse the text locally in your browser and automatically build a structured chapter library with lessons, slides, key concepts, and flashcards!
+                Upload any <strong>Markdown (.md)</strong>, <strong>Text (.txt)</strong>, <strong>PDF (.pdf)</strong>, or <strong>Word (.docx)</strong> document. We will parse the text locally in your browser and automatically segment it into a structured chapter library with lessons, slides, key concepts, and flashcards!
               </p>
 
               <div className="border-2 border-dashed border-[var(--bd)] hover:border-[var(--gd)] rounded-3xl p-6 text-center transition duration-200 cursor-pointer bg-[var(--ra)]/30 relative flex flex-col items-center justify-center space-y-2.5">
                 <input
                   type="file"
                   id="doc_file_upload"
-                  accept=".pdf,.docx"
+                  accept=".pdf,.docx,.md,.txt"
                   disabled={docImporting}
                   className="absolute inset-0 opacity-0 cursor-pointer"
                   onChange={handleDocFileChange}
@@ -1644,10 +1756,10 @@ export default function ChapterLibraryTab({
                 )}
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[var(--t1)] font-sans">
-                    {docImporting ? 'Processing & Extracting...' : 'Click to select or drag PDF / Word here'}
+                    {docImporting ? 'Processing & Extracting...' : 'Click to select or drag Markdown / Text / PDF / Word here'}
                   </p>
                   <p className="text-[10px] text-[var(--t3)] font-sans">
-                    Supports text-based .pdf and Word (.docx) documents up to 25MB
+                    Supports .md, .txt, text-based .pdf and Word (.docx) documents up to 25MB
                   </p>
                 </div>
               </div>

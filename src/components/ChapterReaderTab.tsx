@@ -549,6 +549,8 @@ export default function ChapterReaderTab({
   const [matchingPyqLoading, setMatchingPyqLoading] = useState(false);
   const [mcqCount, setMcqCount] = useState(5);
   const [mcqSource, setMcqSource] = useState<'ai' | 'json'>('ai');
+  const [conceptSource, setConceptSource] = useState<'ai' | 'json'>('ai');
+  const [slideSource, setSlideSource] = useState<'ai' | 'json'>('ai');
 
   // Leitner Sync states
   const [cardFront, setCardFront] = useState('');
@@ -2195,131 +2197,272 @@ An image or PDF containing the handwritten answer draft is attached to this requ
           )}
 
           {/* Tab Panel 2: Slides */}
-          {activeTab === 'lesson' && (
-            <div className="max-w-2xl mx-auto space-y-6 font-sans">
-              {currentTopic.lesson_slides && currentTopic.lesson_slides.length > 0 ? (
-                <div className="space-y-6">
-                  {/* Tactical slide frame */}
-                  <div className="bg-[var(--sur)] border-2 border-[var(--gd2)] rounded-3xl p-8 shadow-md relative min-h-80 flex flex-col justify-between text-left">
-                    <div className="absolute top-4 right-4 bg-[var(--ra)] text-[10px] font-mono font-bold px-2.5 py-1 rounded-full text-[var(--gd)] uppercase tracking-wider border border-[var(--bd)]">
-                      Slide {activeSlideIdx + 1} of {currentTopic.lesson_slides.length}
-                    </div>
-                    
-                    <div className="space-y-4 flex-1 flex flex-col justify-center">
-                      <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono tracking-widest block">
-                        Module: {currentTopic.lesson_slides[activeSlideIdx].type}
-                      </span>
-                      <h2 className="text-xl font-bold text-[var(--t1)] font-serif" style={{ fontSize: `${Math.round(getTabFontSize('lesson', fontSize) * 1.2)}px` }}>
-                        {currentTopic.lesson_slides[activeSlideIdx].title}
-                      </h2>
-                      <div className="pt-2 border-t border-[var(--bd)]/10">
-                        {renderSlideContent(currentTopic.lesson_slides[activeSlideIdx].content, getTabFontSize('lesson', fontSize))}
+          {activeTab === 'lesson' && currentTopic && (
+            <div className="max-w-2xl mx-auto space-y-6 text-left font-sans animate-fade-in">
+              {/* Slides Source Selector */}
+              <div className="flex bg-[var(--ra)] border border-[var(--bd)] p-1 rounded-2xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSlideSource('ai')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${
+                    slideSource === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  🔮 AI-Generated Slides
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlideSource('json')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${
+                    slideSource === 'json' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  📁 JSON-Populated Slides {currentTopic.lesson_slides && currentTopic.lesson_slides.length > 0 ? `(${currentTopic.lesson_slides.length})` : '(0)'}
+                </button>
+              </div>
+
+              {slideSource === 'json' ? (
+                currentTopic.lesson_slides && currentTopic.lesson_slides.length > 0 ? (
+                  <div className="space-y-6">
+                    {/* Tactical slide frame */}
+                    <div className="bg-[var(--sur)] border-2 border-[var(--gd2)] rounded-3xl p-8 shadow-md relative min-h-80 flex flex-col justify-between text-left">
+                      <div className="absolute top-4 right-4 bg-[var(--ra)] text-[10px] font-mono font-bold px-2.5 py-1 rounded-full text-[var(--gd)] uppercase tracking-wider border border-[var(--bd)]">
+                        Slide {activeSlideIdx + 1} of {currentTopic.lesson_slides.length}
+                      </div>
+                      
+                      <div className="space-y-4 flex-1 flex flex-col justify-center">
+                        <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono tracking-widest block">
+                          Module: {currentTopic.lesson_slides[activeSlideIdx]?.type || 'Concept'}
+                        </span>
+                        <h2 className="text-xl font-bold text-[var(--t1)] font-serif" style={{ fontSize: `${Math.round(getTabFontSize('lesson', fontSize) * 1.2)}px` }}>
+                          {currentTopic.lesson_slides[activeSlideIdx]?.title}
+                        </h2>
+                        <div className="pt-2 border-t border-[var(--bd)]/10">
+                          {renderSlideContent(currentTopic.lesson_slides[activeSlideIdx]?.content || '', getTabFontSize('lesson', fontSize))}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-between items-center pt-6 border-t border-[var(--bd)]/10 mt-6 shrink-0">
+                        <button
+                          onClick={() => setActiveSlideIdx(Math.max(0, activeSlideIdx - 1))}
+                          disabled={activeSlideIdx === 0}
+                          className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl disabled:opacity-30 text-[var(--t1)] cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+
+                        <div className="flex gap-1">
+                          {currentTopic.lesson_slides.map((_, sIdx) => (
+                            <span 
+                              key={sIdx} 
+                              className={`w-1.5 h-1.5 rounded-full transition ${sIdx === activeSlideIdx ? 'bg-[var(--gd)]' : 'bg-[var(--bd)]'}`} 
+                            />
+                          ))}
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            if (activeSlideIdx < currentTopic.lesson_slides!.length - 1) {
+                              setActiveSlideIdx(activeSlideIdx + 1);
+                            } else {
+                              updateProgress({ slides: true });
+                            }
+                          }}
+                          className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl text-[var(--t1)] cursor-pointer"
+                        >
+                          {activeSlideIdx === currentTopic.lesson_slides.length - 1 ? (
+                            <CheckCircle2 className="w-4 h-4 text-[var(--ok)] animate-bounce" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex justify-between items-center pt-6 border-t border-[var(--bd)]/10 mt-6 shrink-0">
-                      <button
-                        onClick={() => setActiveSlideIdx(Math.max(0, activeSlideIdx - 1))}
-                        disabled={activeSlideIdx === 0}
-                        className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl disabled:opacity-30 text-[var(--t1)]"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
+                    {/* Ask AI Specific to slide */}
+                    <div className="bg-[var(--ra)] border border-[var(--bd)] p-5 rounded-3xl text-left space-y-3">
+                      <h3 className="text-xs uppercase tracking-wider font-bold text-[var(--gd)] font-mono flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Deconstruct This Slide with AI
+                      </h3>
+                      <p className="text-[11px] text-[var(--t3)] leading-snug">
+                        Choose a study lens or type a customized question about this specific slide framework.
+                      </p>
 
-                      <div className="flex gap-1">
-                        {currentTopic.lesson_slides.map((_, sIdx) => (
-                          <span 
-                            key={sIdx} 
-                            className={`w-1.5 h-1.5 rounded-full transition ${sIdx === activeSlideIdx ? 'bg-[var(--gd)]' : 'bg-[var(--bd)]'}`} 
-                          />
+                      {/* Predefined prompts */}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {[
+                          "Why is this critical for Mains GS-II?",
+                          "What is a real-world example of this?",
+                          "Create a simple mnemonic to recall this list"
+                        ].map((chip, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => {
+                              setSlidePrompt(chip);
+                              runSlideAI(chip);
+                            }}
+                            className="bg-[var(--sur)] hover:bg-[var(--gd)] hover:text-[var(--bg)] border border-[var(--bd)] text-[var(--t2)] text-[10px] px-2.5 py-1 rounded-full transition cursor-pointer"
+                          >
+                            {chip}
+                          </button>
                         ))}
                       </div>
 
-                      <button
-                        onClick={() => {
-                          if (activeSlideIdx < currentTopic.lesson_slides!.length - 1) {
-                            setActiveSlideIdx(activeSlideIdx + 1);
-                          } else {
-                            updateProgress({ slides: true });
-                          }
-                        }}
-                        className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl text-[var(--t1)]"
-                      >
-                        {activeSlideIdx === currentTopic.lesson_slides.length - 1 ? (
-                          <CheckCircle2 className="w-4 h-4 text-[var(--ok)] animate-bounce" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Ask AI Specific to slide */}
-                  <div className="bg-[var(--ra)] border border-[var(--bd)] p-5 rounded-3xl text-left space-y-3">
-                    <h3 className="text-xs uppercase tracking-wider font-bold text-[var(--gd)] font-mono flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Deconstruct This Slide with AI
-                    </h3>
-                    <p className="text-[11px] text-[var(--t3)] leading-snug">
-                      Choose a study lens or type a customized question about this specific slide framework.
-                    </p>
-
-                    {/* Predefined prompts */}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {[
-                        "Why is this critical for Mains GS-II?",
-                        "What is a real-world example of this?",
-                        "Create a simple mnemonic to recall this list"
-                      ].map((chip, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => {
-                            setSlidePrompt(chip);
-                            runSlideAI(chip);
-                          }}
-                          className="bg-[var(--sur)] hover:bg-[var(--gd)] hover:text-[var(--bg)] border border-[var(--bd)] text-[var(--t2)] text-[10px] px-2.5 py-1 rounded-full transition"
+                      <div className="flex gap-2 pt-2">
+                        <input 
+                          type="text"
+                          placeholder="Ask the tutor a question about this slide..."
+                          className="flex-1 bg-[var(--sur)] text-[var(--t1)] border border-[var(--bd)] rounded-xl p-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--gd)]"
+                          value={slidePrompt}
+                          onChange={(e) => setSlidePrompt(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && runSlideAI()}
+                        />
+                        <button 
+                          onClick={() => runSlideAI()}
+                          disabled={slideAILoading || !slidePrompt.trim()}
+                          className="bg-[var(--gd)] text-[var(--bg)] px-4 py-2 rounded-xl text-xs font-bold uppercase hover:opacity-90 disabled:opacity-50 cursor-pointer"
                         >
-                          {chip}
+                          Query
                         </button>
-                      ))}
-                    </div>
-
-                    <div className="flex gap-2 pt-2">
-                      <input 
-                        type="text"
-                        placeholder="Ask the tutor a question about this slide..."
-                        className="flex-1 bg-[var(--sur)] text-[var(--t1)] border border-[var(--bd)] rounded-xl p-2 px-3 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--gd)]"
-                        value={slidePrompt}
-                        onChange={(e) => setSlidePrompt(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && runSlideAI()}
-                      />
-                      <button 
-                        onClick={() => runSlideAI()}
-                        disabled={slideAILoading || !slidePrompt.trim()}
-                        className="bg-[var(--gd)] text-[var(--bg)] px-4 py-2 rounded-xl text-xs font-bold uppercase hover:opacity-90 disabled:opacity-50"
-                      >
-                        Query
-                      </button>
-                    </div>
-
-                    {/* Response display */}
-                    {(slideAILoading || slideAIResponse) && (
-                      <div className="mt-3 bg-[var(--sur)] border border-[var(--bd)] p-4 rounded-2xl text-xs space-y-2 animate-fade-in border-l-4 border-l-[var(--gd)]">
-                        <span className="font-mono font-bold text-[var(--gd)] block">Tutor Response:</span>
-                        {slideAILoading ? (
-                          <div className="flex items-center gap-1.5 py-1 text-[var(--t2)] animate-pulse">
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Formulating comprehensive explanation...</span>
-                          </div>
-                        ) : (
-                          <p className="whitespace-pre-line leading-relaxed text-[var(--t1)]" style={{ fontSize: `${getTabFontSize('lesson', fontSize)}px` }}>{slideAIResponse}</p>
-                        )}
                       </div>
-                    )}
+
+                      {/* Response display */}
+                      {(slideAILoading || slideAIResponse) && (
+                        <div className="mt-3 bg-[var(--sur)] border border-[var(--bd)] p-4 rounded-2xl text-xs space-y-2 animate-fade-in border-l-4 border-l-[var(--gd)]">
+                          <span className="font-mono font-bold text-[var(--gd)] block">Tutor Response:</span>
+                          {slideAILoading ? (
+                            <div className="flex items-center gap-1.5 py-1 text-[var(--t2)] animate-pulse">
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              <span>Formulating comprehensive explanation...</span>
+                            </div>
+                          ) : (
+                            <p className="whitespace-pre-line leading-relaxed text-[var(--t1)]" style={{ fontSize: `${getTabFontSize('lesson', fontSize)}px` }}>{slideAIResponse}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="py-12 px-4 bg-[var(--sur)] border border-dashed border-[var(--bd)] rounded-3xl text-center space-y-3">
+                    <div className="w-10 h-10 rounded-full bg-[var(--gd)]/10 flex items-center justify-center mx-auto text-[var(--gd)] font-bold">📁</div>
+                    <h4 className="text-xs font-bold text-[var(--t1)]">No JSON-Populated Slides exist for this topic</h4>
+                    <p className="text-[11px] text-[var(--t3)] max-w-md mx-auto">
+                      Import a chapter JSON containing a <code>lesson_slides</code> array via the <strong>Import Center</strong>, or click below to generate AI slides.
+                    </p>
+                    <button
+                      onClick={() => setSlideSource('ai')}
+                      className="px-4 py-2 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
+                    >
+                      Switch to AI-Generated Slides
+                    </button>
+                  </div>
+                )
               ) : (
-                <div className="text-center py-12 text-[var(--t3)]">No slides configured for this topic.</div>
+                /* AI Generated Slides */
+                <AIGeneratedSection
+                  chapterId={chapter.id}
+                  topicId={currentTopic.id}
+                  sectionType="lesson_slides"
+                  topicTitle={currentTopic.title}
+                  chapterTitle={chapter.title}
+                  readContext={currentTopic.full_text || currentTopic.raw_text || ''}
+                  state={state}
+                  onSaveState={onSaveState}
+                  sectionTitle="AI Lesson Deck & Slides Generator"
+                  placeholderText="Click Generate below to create custom structured presentation slides for this topic using Gemini AI."
+                  sectionInstruction={`Generate 4 to 6 highly structured, comprehensive lesson presentation slides for UPSC Civil Services preparation on this topic.
+Return STRICTLY a raw JSON array of slide objects matching this format (no markdown code blocks, conversational preface or extra keys):
+[
+  {
+    "slide_number": 1,
+    "title": "Slide Title / Dimension",
+    "type": "Overview | Constitutional Basis | Supreme Court Angle | Issue Analysis | UPSC Trap | Summary",
+    "content": "Comprehensive markdown bullet points explaining this slide's core points."
+  }
+]`}
+                  renderContent={(content) => {
+                    let generatedSlides: LessonSlide[] = [];
+                    try {
+                      let cleanedJson = content.trim();
+                      if (cleanedJson.includes('```')) {
+                        cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+                      }
+                      const parsed = JSON.parse(cleanedJson);
+                      if (Array.isArray(parsed)) {
+                        generatedSlides = parsed;
+                      }
+                    } catch (e) {
+                      // Fail-safe
+                    }
+
+                    if (generatedSlides.length === 0) {
+                      return (
+                        <div className="prose prose-sm max-w-none text-[var(--t1)] font-serif leading-relaxed dark:prose-invert">
+                          {renderFormattedMarkdown(content)}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="bg-[var(--sur)] border-2 border-[var(--gd2)] rounded-3xl p-8 shadow-md relative min-h-80 flex flex-col justify-between text-left">
+                          <div className="absolute top-4 right-4 bg-[var(--ra)] text-[10px] font-mono font-bold px-2.5 py-1 rounded-full text-[var(--gd)] uppercase tracking-wider border border-[var(--bd)]">
+                            AI Slide {activeSlideIdx + 1} of {generatedSlides.length}
+                          </div>
+                          
+                          <div className="space-y-4 flex-1 flex flex-col justify-center">
+                            <span className="text-[10px] uppercase font-bold text-[var(--t3)] font-mono tracking-widest block">
+                              Module: {generatedSlides[Math.min(activeSlideIdx, generatedSlides.length - 1)]?.type || 'AI Concept'}
+                            </span>
+                            <h2 className="text-xl font-bold text-[var(--t1)] font-serif">
+                              {generatedSlides[Math.min(activeSlideIdx, generatedSlides.length - 1)]?.title}
+                            </h2>
+                            <div className="pt-2 border-t border-[var(--bd)]/10">
+                              {renderSlideContent(generatedSlides[Math.min(activeSlideIdx, generatedSlides.length - 1)]?.content || '', getTabFontSize('lesson', fontSize))}
+                            </div>
+                          </div>
+
+                          <div className="flex justify-between items-center pt-6 border-t border-[var(--bd)]/10 mt-6 shrink-0">
+                            <button
+                              onClick={() => setActiveSlideIdx(Math.max(0, activeSlideIdx - 1))}
+                              disabled={activeSlideIdx === 0}
+                              className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl disabled:opacity-30 text-[var(--t1)] cursor-pointer"
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+
+                            <div className="flex gap-1">
+                              {generatedSlides.map((_, sIdx) => (
+                                <span 
+                                  key={sIdx} 
+                                  className={`w-1.5 h-1.5 rounded-full transition ${sIdx === activeSlideIdx ? 'bg-[var(--gd)]' : 'bg-[var(--bd)]'}`} 
+                                />
+                              ))}
+                            </div>
+
+                            <button
+                              onClick={() => {
+                                if (activeSlideIdx < generatedSlides.length - 1) {
+                                  setActiveSlideIdx(activeSlideIdx + 1);
+                                } else {
+                                  updateProgress({ slides: true });
+                                }
+                              }}
+                              className="p-2 border border-[var(--bd)] hover:bg-[var(--ra)] rounded-xl text-[var(--t1)] cursor-pointer"
+                            >
+                              {activeSlideIdx === generatedSlides.length - 1 ? (
+                                <CheckCircle2 className="w-4 h-4 text-[var(--ok)] animate-bounce" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
               )}
             </div>
           )}
@@ -2327,17 +2470,119 @@ An image or PDF containing the handwritten answer draft is attached to this requ
           {/* Tab Panel 3: Concepts */}
           {activeTab === 'concepts' && currentTopic && (
             <div className="max-w-2xl mx-auto space-y-6 text-left font-sans animate-fade-in">
-              <AIGeneratedSection
-                chapterId={chapter.id}
-                topicId={currentTopic.id}
-                sectionType="concepts"
-                topicTitle={currentTopic.title}
-                chapterTitle={chapter.title}
-                readContext={currentTopic.full_text || currentTopic.raw_text || ''}
-                state={state}
-                onSaveState={onSaveState}
-                sectionTitle="Core Concept Maps & UPSC Traps"
-                sectionInstruction={`Formulate a high-impact, highly analytical guide on this topic for UPSC CSE.
+              {/* Concepts Source Selector */}
+              <div className="flex bg-[var(--ra)] border border-[var(--bd)] p-1 rounded-2xl gap-1">
+                <button
+                  type="button"
+                  onClick={() => setConceptSource('ai')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${
+                    conceptSource === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  🔮 AI-Generated Concepts
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConceptSource('json')}
+                  className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition cursor-pointer ${
+                    conceptSource === 'json' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm' : 'text-[var(--t2)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  📁 JSON-Populated Concepts {currentTopic.key_concepts && currentTopic.key_concepts.length > 0 ? `(${currentTopic.key_concepts.length})` : '(0)'}
+                </button>
+              </div>
+
+              {conceptSource === 'json' ? (
+                currentTopic.key_concepts && currentTopic.key_concepts.length > 0 ? (
+                  <div className="space-y-6">
+                    <div className="grid grid-cols-1 gap-6">
+                      {currentTopic.key_concepts.map((kc: any, idx: number) => {
+                        const title = kc.concept || kc.title || `Concept ${idx + 1}`;
+                        const explanation = kc.explanation || '';
+                        const examAngle = kc.exam_angle || kc.upsc_trap || kc.article || '';
+                        const isAdded = !!addedConcepts[title];
+                        return (
+                          <div key={idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4 shadow-xs animate-fade-in text-left">
+                            <div className="flex justify-between items-center border-b border-[var(--bd)]/10 pb-2">
+                              <span className="text-[10px] font-mono text-[var(--t3)] font-bold uppercase tracking-wider">
+                                JSON Concept {idx + 1} of {currentTopic.key_concepts!.length}
+                              </span>
+                              <span className="text-[10px] font-mono bg-[var(--gd)]/10 text-[var(--gd)] px-2 py-0.5 rounded-full font-bold">
+                                Textbook Import
+                              </span>
+                            </div>
+                            <h4 className="font-sans font-bold text-sm text-[var(--t1)]">{title}</h4>
+                            <div className="space-y-3">
+                              <div>
+                                <span className="text-[9px] font-mono text-[var(--t3)] uppercase font-bold block mb-1">Explanation:</span>
+                                <div className="text-xs text-[var(--t2)] font-serif leading-relaxed">
+                                  {renderFormattedMarkdown(explanation)}
+                                </div>
+                              </div>
+                              {examAngle && (
+                                <div className="bg-amber-500/5 border border-amber-500/10 p-3.5 rounded-xl">
+                                  <span className="text-[9px] font-mono text-amber-500 uppercase font-bold block mb-1">⚠️ Exam Angle / UPSC Trap:</span>
+                                  <div className="text-xs text-[var(--t1)] font-serif leading-relaxed">
+                                    {renderFormattedMarkdown(examAngle)}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex justify-end pt-1">
+                              {isAdded ? (
+                                <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
+                                  <Check className="w-3.5 h-3.5" /> Added to Leitner Deck!
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleAddLeitnerCard(
+                                      `UPSC Concept: ${title}`,
+                                      `Explanation:\n${explanation}\n${examAngle ? `\nExam Angle:\n${examAngle}` : ''}`
+                                    );
+                                    setAddedConcepts(prev => ({ ...prev, [title]: true }));
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
+                                >
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>Add to Leitner Revision</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-12 px-4 bg-[var(--sur)] border border-dashed border-[var(--bd)] rounded-3xl text-center space-y-3">
+                    <div className="w-10 h-10 rounded-full bg-[var(--gd)]/10 flex items-center justify-center mx-auto text-[var(--gd)] font-bold">📁</div>
+                    <h4 className="text-xs font-bold text-[var(--t1)]">No JSON-Populated Concepts exist for this topic</h4>
+                    <p className="text-[11px] text-[var(--t3)] max-w-md mx-auto">
+                      Import a chapter JSON with a <code>key_concepts</code> array via the <strong>Import Center</strong>, or switch to AI-Generated Concepts.
+                    </p>
+                    <button
+                      onClick={() => setConceptSource('ai')}
+                      className="px-4 py-2 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
+                    >
+                      Switch to AI-Generated Concepts
+                    </button>
+                  </div>
+                )
+              ) : (
+                /* AI Generated Concepts */
+                <AIGeneratedSection
+                  chapterId={chapter.id}
+                  topicId={currentTopic.id}
+                  sectionType="concepts"
+                  topicTitle={currentTopic.title}
+                  chapterTitle={chapter.title}
+                  readContext={currentTopic.full_text || currentTopic.raw_text || ''}
+                  state={state}
+                  onSaveState={onSaveState}
+                  sectionTitle="Core Concept Maps & UPSC Traps"
+                  sectionInstruction={`Formulate a high-impact, highly analytical guide on this topic for UPSC CSE.
 Analyze the topic context and identify all the distinct, key concepts or constitutional dimensions where candidates often make mistakes or get trapped.
 Return a RAW JSON array of objects, with each object representing a distinct core concept/trap. 
 There must be at least 1 concept, and there can be multiple (up to 4) depending on the complexity and context of the topic.
@@ -2350,42 +2595,169 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
     "upsc_trap": "Detail the specific trap, common misconception, or examiner trick UPSC uses to test candidates on this concept (2-3 lines maximum)."
   }
 ]`}
-                renderContent={(content, isLatest) => {
-                  let concepts: any[] = [];
-                  let isJson = false;
+                  renderContent={(content, isLatest) => {
+                    let concepts: any[] = [];
+                    let isJson = false;
 
-                  try {
-                    let cleanedJson = content.trim();
-                    if (cleanedJson.includes('```')) {
-                      cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+                    try {
+                      let cleanedJson = content.trim();
+                      if (cleanedJson.includes('```')) {
+                        cleanedJson = cleanedJson.substring(cleanedJson.indexOf('['), cleanedJson.lastIndexOf(']') + 1);
+                      }
+                      const parsed = JSON.parse(cleanedJson);
+                      if (Array.isArray(parsed)) {
+                        concepts = parsed;
+                        isJson = true;
+                      }
+                    } catch (e) {
+                      // Fail-safe, not JSON list
                     }
-                    const parsed = JSON.parse(cleanedJson);
-                    if (Array.isArray(parsed)) {
-                      concepts = parsed;
-                      isJson = true;
-                    }
-                  } catch (e) {
-                    // Fail-safe, not JSON list
-                  }
 
-                  if (!isJson) {
-                    // Fallback to traditional layout if content isn't valid JSON list
-                    let suggestedTrap = "Pay attention to absolute qualifiers like 'only', 'all', or 'strictly' in this topic's questions.";
-                    const trickMatch = content.match(/trick/i);
-                    if (trickMatch) {
-                      suggestedTrap = "Examine statements for qualifier words and constitutional exceptions.";
+                    if (!isJson) {
+                      let suggestedTrap = "Pay attention to absolute qualifiers like 'only', 'all', or 'strictly' in this topic's questions.";
+                      const trickMatch = content.match(/trick/i);
+                      if (trickMatch) {
+                        suggestedTrap = "Examine statements for qualifier words and constitutional exceptions.";
+                      }
+
+                      return (
+                        <div className="space-y-6">
+                          <div className="prose prose-sm max-w-none text-[var(--t1)] font-serif leading-relaxed dark:prose-invert">
+                            {renderFormattedMarkdown(content)}
+                          </div>
+
+                          <div className="text-[11px] text-[var(--t3)] italic bg-[var(--ra)] border border-[var(--bd)] p-3.5 rounded-2xl flex items-center gap-1.5 animate-fade-in">
+                            <span>💡 If a detailed explanation for this topic is needed, you can use the "Adjust / Factual Correct" custom prompt option above.</span>
+                          </div>
+                          
+                          <div className="border-t border-[var(--bd)]/60 pt-4 flex justify-between items-center">
+                            <button
+                              type="button"
+                              onClick={() => setShowCustomLeitner(!showCustomLeitner)}
+                              className="text-xs font-mono font-bold text-[var(--gd)] hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              ⚙️ {showCustomLeitner ? 'Hide' : 'Generate Custom Leitner'}
+                            </button>
+                          </div>
+
+                          {showCustomLeitner && isLatest && (
+                            <div className="p-5 bg-[var(--sur)] border border-[var(--gd)]/30 rounded-3xl space-y-4 animate-fade-in">
+                              <div className="flex items-center gap-2">
+                                <span className="p-1 rounded bg-[var(--gd)]/10 text-[var(--gd)] font-mono text-[9px] uppercase font-bold">Leitner Sync</span>
+                                <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add to Leitner Revision Deck</h4>
+                              </div>
+                              
+                              <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
+                                Sync this custom trap card directly with your Leitner revision deck for Chapter: {chapter.title}.
+                              </p>
+                              
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Front</label>
+                                  <input
+                                    type="text"
+                                    value={cardFront || `UPSC Trick: ${currentTopic.title}`}
+                                    onChange={(e) => setCardFront(e.target.value)}
+                                    placeholder="Concept or question"
+                                    className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Back</label>
+                                  <textarea
+                                    rows={2}
+                                    value={cardBack || `Trap Explanation: ${suggestedTrap}`}
+                                    onChange={(e) => setCardBack(e.target.value)}
+                                    placeholder="Detailed correct legal/policy basis"
+                                    className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                  />
+                                </div>
+                              </div>
+                              
+                              <div className="flex items-center justify-between pt-1">
+                                {showCardSuccess ? (
+                                  <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-pulse">
+                                    <Check className="w-4 h-4" /> Added to Leitner Revision!
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-[var(--t3)] font-mono">Box 1 • Today's Review</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const front = cardFront || `UPSC Trick: ${currentTopic.title}`;
+                                    const back = cardBack || `Trap Explanation: ${suggestedTrap}`;
+                                    handleAddLeitnerCard(front, back);
+                                  }}
+                                  className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs px-4 py-2 rounded-xl hover:opacity-95 transition cursor-pointer"
+                                >
+                                  Sync with LeitnerRevision
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
                     }
 
                     return (
                       <div className="space-y-6">
-                        <div className="prose prose-sm max-w-none text-[var(--t1)] font-serif leading-relaxed dark:prose-invert">
-                          {renderFormattedMarkdown(content)}
+                        <div className="grid grid-cols-1 gap-6">
+                          {concepts.map((concept: any, idx: number) => {
+                            const isAdded = !!addedConcepts[concept.title];
+                            return (
+                              <div key={idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4 shadow-xs animate-fade-in text-left">
+                                <div className="flex justify-between items-center border-b border-[var(--bd)]/10 pb-2">
+                                  <span className="text-[10px] font-mono text-[var(--t3)] font-bold uppercase tracking-wider">Concept {idx + 1} of {concepts.length}</span>
+                                  <span className="text-[10px] font-mono bg-[var(--gd)]/10 text-[var(--gd)] px-2 py-0.5 rounded-full font-bold">GS Core</span>
+                                </div>
+                                <h4 className="font-sans font-bold text-sm text-[var(--t1)]">{concept.title}</h4>
+                                
+                                <div className="space-y-3">
+                                  <div>
+                                    <span className="text-[9px] font-mono text-[var(--t3)] uppercase font-bold block mb-1">Explanation:</span>
+                                    <div className="text-xs text-[var(--t2)] font-serif leading-relaxed space-y-1">
+                                      {renderFormattedMarkdown(concept.explanation)}
+                                    </div>
+                                  </div>
+                                  
+                                  <div className="bg-amber-500/5 border border-amber-500/10 p-3.5 rounded-xl">
+                                    <span className="text-[9px] font-mono text-amber-500 uppercase font-bold block mb-1">⚠️ UPSC Trap & examiner angle:</span>
+                                    <p className="text-xs text-[var(--t1)] font-serif leading-relaxed">
+                                      {concept.upsc_trap}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {isLatest && (
+                                  <div className="flex justify-end pt-1">
+                                    {isAdded ? (
+                                      <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-fade-in bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
+                                        <Check className="w-3.5 h-3.5" /> Added to Leitner Deck!
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleAddLeitnerCard(
+                                            `UPSC Concept Trap: ${concept.title}`,
+                                            `Concept Explanation:\n${concept.explanation}\n\nUPSC Trap & Exam Angle:\n${concept.upsc_trap}`
+                                          );
+                                          setAddedConcepts(prev => ({ ...prev, [concept.title]: true }));
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
+                                      >
+                                        <Sparkles className="w-3 h-3" />
+                                        <span>Add to Leitner Revision</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
 
-                        <div className="text-[11px] text-[var(--t3)] italic bg-[var(--ra)] border border-[var(--bd)] p-3.5 rounded-2xl flex items-center gap-1.5 animate-fade-in">
-                          <span>💡 If a detailed explanation for this topic is needed, you can use the "Adjust / Factual Correct" custom prompt option above.</span>
-                        </div>
-                        
                         <div className="border-t border-[var(--bd)]/60 pt-4 flex justify-between items-center">
                           <button
                             type="button"
@@ -2400,11 +2772,11 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
                           <div className="p-5 bg-[var(--sur)] border border-[var(--gd)]/30 rounded-3xl space-y-4 animate-fade-in">
                             <div className="flex items-center gap-2">
                               <span className="p-1 rounded bg-[var(--gd)]/10 text-[var(--gd)] font-mono text-[9px] uppercase font-bold">Leitner Sync</span>
-                              <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add to Leitner Revision Deck</h4>
+                              <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add Custom Leitner Card</h4>
                             </div>
                             
                             <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
-                              Sync this custom trap card directly with your Leitner revision deck for Chapter: {chapter.title}.
+                              Fill in your own custom fields to sync this topic card directly with your Leitner revision deck for Chapter: {chapter.title}.
                             </p>
                             
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2412,20 +2784,20 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
                                 <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Front</label>
                                 <input
                                   type="text"
-                                  value={cardFront || `UPSC Trick: ${currentTopic.title}`}
+                                  value={cardFront}
                                   onChange={(e) => setCardFront(e.target.value)}
-                                  placeholder="Concept or question"
-                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                  placeholder={`e.g., UPSC Trick on ${currentTopic.title}`}
+                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
                                 />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Back</label>
                                 <textarea
                                   rows={2}
-                                  value={cardBack || `Trap Explanation: ${suggestedTrap}`}
+                                  value={cardBack}
                                   onChange={(e) => setCardBack(e.target.value)}
                                   placeholder="Detailed correct legal/policy basis"
-                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none animate-fade-in"
+                                  className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
                                 />
                               </div>
                             </div>
@@ -2433,7 +2805,7 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
                             <div className="flex items-center justify-between pt-1">
                               {showCardSuccess ? (
                                 <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-pulse">
-                                  <Check className="w-4 h-4" /> Added to Leitner Revision!
+                                  <Check className="w-4 h-4" /> Added successfully!
                                 </span>
                               ) : (
                                 <span className="text-[10px] text-[var(--t3)] font-mono">Box 1 • Today's Review</span>
@@ -2441,151 +2813,24 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const front = cardFront || `UPSC Trick: ${currentTopic.title}`;
-                                  const back = cardBack || `Trap Explanation: ${suggestedTrap}`;
+                                  const front = cardFront || `UPSC Concept: ${currentTopic.title}`;
+                                  const back = cardBack || `Custom detail description`;
                                   handleAddLeitnerCard(front, back);
+                                  setCardFront('');
+                                  setCardBack('');
                                 }}
                                 className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs px-4 py-2 rounded-xl hover:opacity-95 transition cursor-pointer"
                               >
-                                Sync with LeitnerRevision
+                                Sync custom card
                               </button>
                             </div>
                           </div>
                         )}
                       </div>
                     );
-                  }
-
-                  return (
-                    <div className="space-y-6">
-                      <div className="grid grid-cols-1 gap-6">
-                        {concepts.map((concept: any, idx: number) => {
-                          const isAdded = !!addedConcepts[concept.title];
-                          return (
-                            <div key={idx} className="bg-[var(--sur)] border border-[var(--bd)] rounded-2xl p-5 space-y-4 shadow-xs animate-fade-in text-left">
-                              <div className="flex justify-between items-center border-b border-[var(--bd)]/10 pb-2">
-                                <span className="text-[10px] font-mono text-[var(--t3)] font-bold uppercase tracking-wider">Concept {idx + 1} of {concepts.length}</span>
-                                <span className="text-[10px] font-mono bg-[var(--gd)]/10 text-[var(--gd)] px-2 py-0.5 rounded-full font-bold">GS Core</span>
-                              </div>
-                              <h4 className="font-sans font-bold text-sm text-[var(--t1)]">{concept.title}</h4>
-                              
-                              <div className="space-y-3">
-                                <div>
-                                  <span className="text-[9px] font-mono text-[var(--t3)] uppercase font-bold block mb-1">Explanation:</span>
-                                  <div className="text-xs text-[var(--t2)] font-serif leading-relaxed space-y-1">
-                                    {renderFormattedMarkdown(concept.explanation)}
-                                  </div>
-                                </div>
-                                
-                                <div className="bg-amber-500/5 border border-amber-500/10 p-3.5 rounded-xl">
-                                  <span className="text-[9px] font-mono text-amber-500 uppercase font-bold block mb-1">⚠️ UPSC Trap & examiner angle:</span>
-                                  <p className="text-xs text-[var(--t1)] font-serif leading-relaxed">
-                                    {concept.upsc_trap}
-                                  </p>
-                                </div>
-                              </div>
-
-                              {isLatest && (
-                                <div className="flex justify-end pt-1">
-                                  {isAdded ? (
-                                    <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-fade-in bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">
-                                      <Check className="w-3.5 h-3.5" /> Added to Leitner Deck!
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handleAddLeitnerCard(
-                                          `UPSC Concept Trap: ${concept.title}`,
-                                          `Concept Explanation:\n${concept.explanation}\n\nUPSC Trap & Exam Angle:\n${concept.upsc_trap}`
-                                        );
-                                        setAddedConcepts(prev => ({ ...prev, [concept.title]: true }));
-                                      }}
-                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--gd)] text-[var(--bg)] font-bold text-xs rounded-xl hover:opacity-95 transition cursor-pointer"
-                                    >
-                                      <Sparkles className="w-3 h-3" />
-                                      <span>Add to Leitner Revision</span>
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="border-t border-[var(--bd)]/60 pt-4 flex justify-between items-center">
-                        <button
-                          type="button"
-                          onClick={() => setShowCustomLeitner(!showCustomLeitner)}
-                          className="text-xs font-mono font-bold text-[var(--gd)] hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          ⚙️ {showCustomLeitner ? 'Hide' : 'Generate Custom Leitner'}
-                        </button>
-                      </div>
-
-                      {showCustomLeitner && isLatest && (
-                        <div className="p-5 bg-[var(--sur)] border border-[var(--gd)]/30 rounded-3xl space-y-4 animate-fade-in">
-                          <div className="flex items-center gap-2">
-                            <span className="p-1 rounded bg-[var(--gd)]/10 text-[var(--gd)] font-mono text-[9px] uppercase font-bold">Leitner Sync</span>
-                            <h4 className="font-sans font-bold text-xs text-[var(--t1)]">Add Custom Leitner Card</h4>
-                          </div>
-                          
-                          <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
-                            Fill in your own custom fields to sync this topic card directly with your Leitner revision deck for Chapter: {chapter.title}.
-                          </p>
-                          
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                            <div className="space-y-1">
-                              <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Front</label>
-                              <input
-                                type="text"
-                                value={cardFront}
-                                onChange={(e) => setCardFront(e.target.value)}
-                                placeholder={`e.g., UPSC Trick on ${currentTopic.title}`}
-                                className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <label className="text-[10px] font-mono font-bold text-[var(--t3)] uppercase">Card Back</label>
-                              <textarea
-                                rows={2}
-                                value={cardBack}
-                                onChange={(e) => setCardBack(e.target.value)}
-                                placeholder="Detailed correct legal/policy basis"
-                                className="w-full bg-[var(--bg)] text-[var(--t1)] border border-[var(--bd)] p-2.5 rounded-xl text-xs focus:outline-none"
-                              />
-                            </div>
-                          </div>
-                          
-                          <div className="flex items-center justify-between pt-1">
-                            {showCardSuccess ? (
-                              <span className="text-emerald-500 font-mono text-[11px] font-bold flex items-center gap-1 animate-pulse">
-                                <Check className="w-4 h-4" /> Added successfully!
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-[var(--t3)] font-mono">Box 1 • Today's Review</span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const front = cardFront || `UPSC Concept: ${currentTopic.title}`;
-                                const back = cardBack || `Custom detail description`;
-                                handleAddLeitnerCard(front, back);
-                                setCardFront('');
-                                setCardBack('');
-                              }}
-                              className="bg-[var(--gd)] text-[var(--bg)] font-bold text-xs px-4 py-2 rounded-xl hover:opacity-95 transition cursor-pointer"
-                            >
-                              Sync custom card
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                }}
-              />
+                  }}
+                />
+              )}
             </div>
           )}
 

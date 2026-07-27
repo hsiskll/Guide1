@@ -40,14 +40,31 @@ export default function ImportCenterTab({ state, onUpdateState }: ImportCenterTa
     
     // Read all files as Promises first to prevent any async state race conditions
     const readPromises = fileList.map((file: any) => {
-      return new Promise<{ success: boolean; file: any; parsed?: any; error?: string }>((resolve) => {
+      return new Promise<{ success: boolean; file: any; parsed?: any; segmentedChapters?: Chapter[]; segmentedFlashcards?: Flashcard[]; error?: string }>((resolve) => {
         const reader = new FileReader();
         reader.onload = (event) => {
+          const text = event.target?.result as string;
+          const fileNameLower = file.name.toLowerCase();
+
+          if (fileNameLower.endsWith('.md') || fileNameLower.endsWith('.txt')) {
+            const targetFolder = state.folders.find(f => f.id === targetFolderId) || state.folders[0];
+            const segRes = segmentTextbookMarkdown(text, targetFolder.id, targetFolder.subject, file.name);
+            resolve({ success: true, file, segmentedChapters: segRes.chapters, segmentedFlashcards: segRes.flashcards });
+            return;
+          }
+
           try {
-            const text = event.target?.result as string;
             const parsed = JSON.parse(text);
             resolve({ success: true, file, parsed });
           } catch (err: any) {
+            if (text && text.trim().length > 10) {
+              const targetFolder = state.folders.find(f => f.id === targetFolderId) || state.folders[0];
+              const segRes = segmentTextbookMarkdown(text, targetFolder.id, targetFolder.subject, file.name);
+              if (segRes.chapters && segRes.chapters.length > 0) {
+                resolve({ success: true, file, segmentedChapters: segRes.chapters, segmentedFlashcards: segRes.flashcards });
+                return;
+              }
+            }
             resolve({ success: false, file, error: err.message });
           }
         };
@@ -69,6 +86,18 @@ export default function ImportCenterTab({ state, onUpdateState }: ImportCenterTa
       results.forEach((res) => {
         if (!res.success) {
           errors.push(`Failed parsing "${res.file.name}": ${res.error}`);
+          return;
+        }
+
+        if (res.segmentedChapters && res.segmentedChapters.length > 0) {
+          res.segmentedChapters.forEach(sc => {
+            tempState.chapters = [...tempState.chapters, sc];
+            chaptersImported.push(sc.title);
+          });
+          if (res.segmentedFlashcards && res.segmentedFlashcards.length > 0) {
+            tempState.flashcards = [...(tempState.flashcards || []), ...res.segmentedFlashcards];
+            flashcardsCount += res.segmentedFlashcards.length;
+          }
           return;
         }
 

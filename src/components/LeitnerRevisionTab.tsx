@@ -19,11 +19,11 @@ interface LeitnerRevisionTabProps {
 }
 
 const BOX_DETAILS = [
-  { num: 1, name: 'Box 1: Daily', interval: 'Review every 24 Hours', color: 'border-red-600 text-red-700 bg-red-50/40' },
-  { num: 2, name: 'Box 2: Primary', interval: 'Review every 2 Days', color: 'border-amber-600 text-amber-700 bg-amber-50/40' },
-  { num: 3, name: 'Box 3: Intermediate', interval: 'Review every 5 Days', color: 'border-indigo-600 text-indigo-700 bg-indigo-50/40' },
-  { num: 4, name: 'Box 4: Advanced', interval: 'Review every 9 Days', color: 'border-teal-600 text-teal-700 bg-teal-50/40' },
-  { num: 5, name: 'Box 5: Mastered', interval: 'Review every 15 Days', color: 'border-green-600 text-green-700 bg-green-50/40' }
+  { num: 1, name: 'Box 1: Daily', interval: 'Review every 24 Hours', color: 'border-red-500/50 text-red-500 bg-red-500/10' },
+  { num: 2, name: 'Box 2: Primary', interval: 'Review every 2 Days', color: 'border-amber-500/50 text-amber-500 bg-amber-500/10' },
+  { num: 3, name: 'Box 3: Intermediate', interval: 'Review every 5 Days', color: 'border-indigo-500/50 text-indigo-400 bg-indigo-500/10' },
+  { num: 4, name: 'Box 4: Advanced', interval: 'Review every 9 Days', color: 'border-teal-500/50 text-teal-400 bg-teal-500/10' },
+  { num: 5, name: 'Box 5: Mastered', interval: 'Review every 15 Days', color: 'border-emerald-500/50 text-emerald-500 bg-emerald-500/10' }
 ];
 
 export default function LeitnerRevisionTab({
@@ -692,7 +692,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
         <div className="bg-white p-5 rounded-lg border border-brand-navy/10 text-left animate-fade-in shadow-xs space-y-4">
           
           {/* Form Tabs */}
-          <div className="flex border-b border-brand-navy/10 pb-0.5 gap-2">
+          <div className="flex border-b border-[var(--bd)] pb-0.5 gap-2">
             {[
               { id: 'manual', label: '✍️ Manual creation' },
               { id: 'ai', label: '✨ AI spaced generator' },
@@ -706,10 +706,10 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                   setJsonError('');
                   setAiError('');
                 }}
-                className={`py-2 px-3 text-xs font-bold transition border-b-2 ${
+                className={`py-2 px-3 text-xs font-bold transition border-b-2 cursor-pointer ${
                   addMode === tab.id 
-                    ? 'border-brand-gold text-brand-navy font-extrabold' 
-                    : 'border-transparent text-brand-slate hover:text-brand-navy'
+                    ? 'border-[var(--gd)] text-[var(--gd)] font-extrabold' 
+                    : 'border-transparent text-[var(--t2)] hover:text-[var(--t1)]'
                 }`}
               >
                 {tab.label}
@@ -953,22 +953,22 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                     : 'Unlimited Free Study Deck'}
               </h3>
             </div>
-            <span className="text-[10px] bg-brand-slate text-brand-gold border border-brand-gold/30 px-2.5 py-1 rounded font-mono">
+            <span className="text-[10px] bg-white/10 text-amber-300 border border-amber-400/30 px-2.5 py-1 rounded font-mono font-bold">
               Due Queue: {dueQueue.length}
             </span>
           </div>
 
           {/* Mode Selector Tabs */}
-          <div className="bg-brand-cream/50 border-b border-brand-navy/5 p-2 flex gap-1.5">
+          <div className="bg-[var(--ra)] border-b border-[var(--bd)] p-2 flex gap-1.5">
             <button
               onClick={() => {
                 setStudyMode('scheduled');
                 setIsFlipped(false);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                 studyMode === 'scheduled'
-                  ? 'bg-brand-navy text-brand-gold border border-brand-gold/30 shadow-xs'
-                  : 'bg-transparent text-brand-slate hover:bg-brand-navy/5'
+                  ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm font-extrabold'
+                  : 'bg-[var(--sur)] text-[var(--t1)] border border-[var(--bd)] hover:border-[var(--gd)]'
               }`}
             >
               📅 Scheduled (D+2 & Intervals)
@@ -979,10 +979,10 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                 setIsFlipped(false);
                 setShowFreeStudyChapterModal(true);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                 studyMode === 'all'
-                  ? 'bg-brand-navy text-brand-gold border border-brand-gold/30 shadow-xs'
-                  : 'bg-transparent text-brand-slate hover:bg-brand-navy/5'
+                  ? 'bg-[var(--gd)] text-[var(--bg)] shadow-sm font-extrabold'
+                  : 'bg-[var(--sur)] text-[var(--t1)] border border-[var(--bd)] hover:border-[var(--gd)]'
               }`}
             >
               ⚡ Free Study (Any Card, Any Time)
@@ -990,21 +990,21 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
           </div>
 
           {studyMode === 'all' && (
-            <div className="bg-brand-cream/30 border-b border-brand-navy/5 px-4 py-2 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs text-brand-slate font-medium">
+            <div className="bg-[var(--ra)] border-b border-[var(--bd)] px-4 py-2 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs text-[var(--t2)] font-medium">
                 {selectedFreeStudyChapterId ? (
                   <>
-                    Testing Chapter: <strong className="text-brand-navy font-bold font-serif">{chapters.find(c => c.id === selectedFreeStudyChapterId)?.title}</strong>
+                    Testing Chapter: <strong className="text-[var(--t1)] font-bold font-serif">{chapters.find(c => c.id === selectedFreeStudyChapterId)?.title}</strong>
                   </>
                 ) : (
-                  <>Testing: <strong className="text-brand-navy font-bold">All Preloaded Chapters (Mixed)</strong></>
+                  <>Testing: <strong className="text-[var(--t1)] font-bold">All Preloaded Chapters (Mixed)</strong></>
                 )}
               </span>
               <button 
                 onClick={() => setShowFreeStudyChapterModal(true)}
-                className="px-2 py-0.5 bg-brand-navy/5 border border-brand-navy/15 rounded text-[10px] font-bold text-brand-navy hover:bg-brand-navy/10 transition cursor-pointer flex items-center gap-1"
+                className="px-2.5 py-1 bg-[var(--sur)] border border-[var(--bd)] rounded-lg text-[10px] font-bold text-[var(--t1)] hover:border-[var(--gd)] transition cursor-pointer flex items-center gap-1"
               >
-                <RefreshCw className="w-2.5 h-2.5" />
+                <RefreshCw className="w-2.5 h-2.5 text-[var(--gd)]" />
                 Select Chapter
               </button>
             </div>
@@ -1015,19 +1015,19 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
               
               {/* Flashcard Animation Container */}
               <div 
-                className={`w-full max-w-md min-h-[200px] rounded-xl border-2 p-6 flex flex-col justify-between text-center cursor-pointer transition-all duration-300 transform select-none relative ${
+                className={`w-full max-w-md min-h-[220px] rounded-2xl border-2 p-6 flex flex-col justify-between text-center cursor-pointer transition-all duration-300 transform select-none relative shadow-lg ${
                   isFlipped 
-                    ? 'bg-brand-navy border-brand-gold text-white shadow-xl' 
-                    : 'bg-brand-cream border-brand-navy/10 hover:border-brand-gold/40 text-brand-navy shadow-sm'
+                    ? 'bg-slate-900 border-amber-400 text-white shadow-xl' 
+                    : 'bg-[var(--sur)] border-[var(--gd)] text-[var(--t1)] hover:border-[var(--gd)] shadow-md'
                 }`}
                 onClick={() => setIsFlipped(!isFlipped)}
               >
                 {/* Classical card background patterns */}
-                <div className="absolute inset-2 border border-brand-gold/10 rounded-lg pointer-events-none"></div>
+                <div className="absolute inset-2 border border-amber-500/20 rounded-xl pointer-events-none"></div>
 
                 <div>
-                  <span className={`text-[9px] uppercase tracking-wider font-mono font-bold px-2 py-0.5 rounded ${
-                    isFlipped ? 'bg-brand-gold text-brand-navy' : 'bg-brand-navy text-brand-teal'
+                  <span className={`text-[9px] uppercase tracking-wider font-mono font-bold px-2 py-0.5 rounded-md ${
+                    isFlipped ? 'bg-amber-400 text-slate-950' : 'bg-[var(--gd)]/20 text-[var(--gd)]'
                   }`}>
                     {activeCard.subject} • Box {activeCard.box}
                   </span>
@@ -1041,12 +1041,12 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
 
                 <div className="py-6 px-4 text-left max-h-[320px] overflow-y-auto w-full flex flex-col items-center justify-center">
                   {!isFlipped ? (
-                    <div className="text-sm sm:text-base font-bold font-sans tracking-tight leading-relaxed text-center break-words w-full">
+                    <div className="text-sm sm:text-base font-bold font-sans tracking-tight leading-relaxed text-center break-words w-full text-[var(--t1)]">
                       {renderFormattedMarkdown(activeCard.front)}
                     </div>
                   ) : (
                     <div 
-                      className="text-xs sm:text-sm font-serif leading-relaxed italic text-gray-200 break-words w-full text-left"
+                      className="text-xs sm:text-sm font-serif leading-relaxed italic text-gray-100 break-words w-full text-left"
                       style={{ 
                         '--t1': '#ffffff', 
                         '--t2': '#f3f4f6', 
@@ -1068,24 +1068,25 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                 {!isFlipped ? (
                   <button
                     onClick={() => setIsFlipped(true)}
-                    className="col-span-2 bg-brand-navy hover:bg-brand-slate text-amber-200 border border-amber-500/30 py-3 rounded text-xs font-bold uppercase tracking-wider transition shadow-sm cursor-pointer"
+                    className="col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold border border-indigo-400 py-3.5 rounded-xl text-xs uppercase tracking-wider transition shadow-md cursor-pointer flex items-center justify-center gap-2"
                   >
+                    <RefreshCw className="w-4 h-4" />
                     Flip and Reveal Fact
                   </button>
                 ) : (
                   <>
                     <button
                       onClick={handleDemote}
-                      className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 py-3 rounded text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="bg-red-600 hover:bg-red-700 text-white font-extrabold border border-red-500 py-3.5 rounded-xl text-xs uppercase tracking-wider transition shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-4 h-4 stroke-[3]" />
                       Failed Recall
                     </button>
                     <button
                       onClick={handlePromote}
-                      className="bg-green-50 hover:bg-green-100 text-green-700 border border-green-300 py-3 rounded text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold border border-emerald-500 py-3.5 rounded-xl text-xs uppercase tracking-wider transition shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4 stroke-[3]" />
                       Perfect Recall
                     </button>
                   </>
@@ -1211,7 +1212,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] font-mono bg-brand-navy text-brand-gold px-1.5 py-0.5 rounded-full font-bold">
+                          <span className="text-[10px] font-mono bg-[var(--gd)] text-[var(--bg)] px-2 py-0.5 rounded-full font-bold shadow-2xs">
                             {subjCardCount} Cards
                           </span>
                           <button
@@ -1296,9 +1297,9 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                                             // Scroll smoothly to top of the screen
                                             window.scrollTo({ top: 0, behavior: 'smooth' });
                                           }}
-                                          className="px-2 py-0.5 bg-brand-navy text-brand-gold hover:bg-brand-navy/95 text-[9px] font-bold rounded-lg transition cursor-pointer flex items-center gap-1 border border-brand-gold/30 shadow-xs"
+                                          className="px-2.5 py-1 bg-[var(--gd)] text-[var(--bg)] hover:opacity-90 text-[9px] font-bold rounded-lg transition cursor-pointer flex items-center gap-1 border border-[var(--gd)]/30 shadow-xs"
                                         >
-                                          <Sparkles className="w-2.5 h-2.5 text-brand-gold animate-pulse" />
+                                          <Sparkles className="w-2.5 h-2.5 text-[var(--bg)] animate-pulse" />
                                           <span>Start Revision</span>
                                         </button>
                                       )}
@@ -1494,7 +1495,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                     Test yourself on all active memory cards across all subjects simultaneously.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 bg-brand-navy text-brand-gold border border-brand-gold/25 rounded-lg text-[10px] font-mono font-bold shrink-0">
+                <span className="px-2.5 py-1 bg-[var(--gd)] text-[var(--bg)] border border-[var(--gd)]/25 rounded-lg text-[10px] font-mono font-bold shrink-0">
                   {flashcards.length} Cards
                 </span>
               </div>
@@ -1508,7 +1509,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
                 <div className="space-y-5 text-left">
                   {(Object.entries(chaptersBySubject) as [string, Chapter[]][]).map(([subj, chaps]) => (
                     <div key={subj} className="space-y-2">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-brand-gold font-mono block border-b border-brand-navy/5 pb-1">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--gd)] font-mono block border-b border-[var(--bd)] pb-1">
                         {subj} Cabinet
                       </span>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1561,7 +1562,7 @@ Do not include any markdown backticks, explanations, or extra text. Return raw J
             <div className="pt-4 border-t border-brand-navy/5 flex justify-end">
               <button 
                 onClick={() => setShowFreeStudyChapterModal(false)}
-                className="px-4 py-2 bg-brand-navy text-brand-gold border border-brand-gold/30 rounded-xl text-xs font-bold font-sans hover:bg-brand-navy/90 transition cursor-pointer"
+                className="px-4 py-2 bg-[var(--gd)] text-[var(--bg)] border border-[var(--gd)]/30 rounded-xl text-xs font-bold font-sans hover:opacity-90 transition cursor-pointer"
               >
                 Done
               </button>
