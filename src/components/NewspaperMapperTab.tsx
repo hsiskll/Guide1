@@ -3,19 +3,167 @@ import {
   Plus, Upload, Download, FileText, Search, BookOpen, Clock, Tag, Star, Trash2, 
   MessageSquare, Settings as SettingsIcon, Database, HelpCircle, 
   ChevronRight, ArrowLeft, RefreshCw, AlertCircle, Sparkles, Check, 
-  Share2, Key, Award, ExternalLink, Calendar, Layers, Newspaper, ChevronDown
+  Share2, Key, Award, ExternalLink, Calendar, Layers, Newspaper, ChevronDown,
+  X, Maximize2, Minimize2, Copy
 } from 'lucide-react';
 import { 
   Article, TopicSummary, AskHistoryEntry, NewspaperMapperSettings, PrelimsTerm,
   SYLLABUS, BROAD_SUBJECTS, autoMap, nextCode, computeAutoLinks, normaliseArticle 
 } from '../utils/newspaperMapperUtils';
-import { renderFormattedMarkdown, openExternalUrl } from '../utils/markdown';
+import { renderFormattedMarkdown, openExternalUrl, MarkdownHighlight } from '../utils/markdown';
+import { callGemini } from '../utils/gemini';
 
 export default function NewspaperMapperTab() {
   // --- STATE ---
   const [articles, setArticles] = useState<Article[]>([]);
   const [topicSummaries, setTopicSummaries] = useState<TopicSummary[]>([]);
   const [askHistory, setAskHistory] = useState<AskHistoryEntry[]>([]);
+  const [newspaperFontSize, setNewspaperFontSize] = useState<number>(() => {
+    const saved = localStorage.getItem('cseguide_newspaper_font_size');
+    return saved ? parseInt(saved, 10) : 16;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('cseguide_newspaper_font_size', String(newspaperFontSize));
+  }, [newspaperFontSize]);
+
+  // --- HIGHLIGHTS & TEXT SELECTION POPUP STATE ---
+  const [highlights, setHighlights] = useState<MarkdownHighlight[]>(() => {
+    const saved = localStorage.getItem('cseguide_newspaper_highlights');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('cseguide_newspaper_highlights', JSON.stringify(highlights));
+  }, [highlights]);
+
+  const [selectedText, setSelectedText] = useState<string>('');
+  const [showHighlightPopup, setShowHighlightPopup] = useState<boolean>(false);
+  const [popupPosition, setPopupPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [popupTab, setPopupTab] = useState<'highlight' | 'ai' | 'note'>('highlight');
+  const [isPopupExpanded, setIsPopupExpanded] = useState<boolean>(false);
+  const [activeHighlightItem, setActiveHighlightItem] = useState<MarkdownHighlight | null>(null);
+
+  const [aiPopupQuery, setAiPopupQuery] = useState<string>('');
+  const [aiPopupResult, setAiPopupResult] = useState<string>('');
+  const [aiPopupLoading, setAiPopupLoading] = useState<boolean>(false);
+  const [customNoteText, setCustomNoteText] = useState<string>('');
+  const [copiedAiResult, setCopiedAiResult] = useState<boolean>(false);
+
+  const handleTextSelection = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('#newspaper-selection-popup')) return;
+
+    const sel = window.getSelection();
+    if (sel) {
+      const text = sel.toString().trim();
+      if (text.length > 0 && text.length < 1500) {
+        setSelectedText(text);
+        const range = sel.getRangeAt(0);
+        const rect = range?.getBoundingClientRect();
+        if (rect && rect.width > 0) {
+          setPopupPosition({
+            x: Math.min(window.innerWidth - 180, Math.max(160, rect.left + rect.width / 2)),
+            y: Math.max(20, rect.top - 10)
+          });
+          setPopupTab('highlight');
+          setAiPopupQuery('');
+          setAiPopupResult('');
+          setCustomNoteText('');
+          setShowHighlightPopup(true);
+
+          const existing = highlights.find(h => h.text.toLowerCase() === text.toLowerCase());
+          if (existing) {
+            setActiveHighlightItem(existing);
+            if (existing.note) setCustomNoteText(existing.note);
+          } else {
+            setActiveHighlightItem(null);
+          }
+        }
+      }
+    }
+  };
+
+  const handleHighlightClick = (h: MarkdownHighlight, e: React.MouseEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setPopupPosition({
+      x: Math.min(window.innerWidth - 180, Math.max(160, rect.left + rect.width / 2)),
+      y: Math.max(20, rect.top - 10)
+    });
+    setSelectedText(h.text);
+    setActiveHighlightItem(h);
+    setCustomNoteText(h.note || '');
+    setAiPopupQuery('');
+    setAiPopupResult('');
+    setPopupTab('highlight');
+    setShowHighlightPopup(true);
+  };
+
+  const handleSaveHighlight = (color: string, style: 'highlight' | 'underline' = 'highlight') => {
+    if (!selectedText) return;
+
+    if (activeHighlightItem) {
+      const updated = highlights.map(h => 
+        (h.id === activeHighlightItem.id || h.text.toLowerCase() === activeHighlightItem.text.toLowerCase())
+          ? { ...h, color, style } 
+          : h
+      );
+      setHighlights(updated);
+    } else {
+      const newH: MarkdownHighlight = {
+        id: 'nh_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        text: selectedText,
+        color,
+        style
+      };
+      setHighlights(prev => [...prev, newH]);
+    }
+
+    window.getSelection()?.removeAllRanges();
+    setShowHighlightPopup(false);
+    setSelectedText('');
+    setActiveHighlightItem(null);
+  };
+
+  const handleSaveCustomNote = (noteText: string) => {
+    if (!selectedText || !noteText.trim()) return;
+
+    if (activeHighlightItem) {
+      const updated = highlights.map(h => 
+        (h.id === activeHighlightItem.id || h.text.toLowerCase() === activeHighlightItem.text.toLowerCase())
+          ? { ...h, note: noteText.trim() } 
+          : h
+      );
+      setHighlights(updated);
+    } else {
+      const newH: MarkdownHighlight = {
+        id: 'nh_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        text: selectedText,
+        color: 'yellow',
+        style: 'highlight',
+        note: noteText.trim()
+      };
+      setHighlights(prev => [...prev, newH]);
+    }
+
+    window.getSelection()?.removeAllRanges();
+    setShowHighlightPopup(false);
+    setSelectedText('');
+    setActiveHighlightItem(null);
+  };
+
+  const handleUndoCurrentHighlight = () => {
+    if (activeHighlightItem) {
+      setHighlights(prev => prev.filter(h => h.id !== activeHighlightItem.id && h.text.toLowerCase() !== activeHighlightItem.text.toLowerCase()));
+    } else if (selectedText) {
+      setHighlights(prev => prev.filter(h => h.text.toLowerCase() !== selectedText.toLowerCase()));
+    }
+    window.getSelection()?.removeAllRanges();
+    setShowHighlightPopup(false);
+    setSelectedText('');
+    setActiveHighlightItem(null);
+  };
+
   const [settings, setSettings] = useState<NewspaperMapperSettings>({
     modelDetail: 'gemini-2.5-flash',
     modelAsk: 'gemini-2.5-flash',
@@ -596,7 +744,9 @@ ${article.personal_notes || 'No personal study notes written.'}`;
         {article.why_relevant && (
           <div className="p-4 bg-[var(--ra)]/25 border-l-4 border-[var(--gd)] rounded-r-2xl font-sans">
             <h4 className="text-[10px] font-extrabold text-[var(--gd)] uppercase tracking-wider mb-1">📌 UPSC exam relevance</h4>
-            <p className="text-xs text-[var(--t2)] leading-relaxed italic">"{article.why_relevant}"</p>
+            <div className="text-[var(--t2)] leading-relaxed italic" style={{ fontSize: `${newspaperFontSize}px` }}>
+              {renderFormattedMarkdown(`"${article.why_relevant}"`, highlights, handleHighlightClick)}
+            </div>
           </div>
         )}
 
@@ -607,7 +757,9 @@ ${article.personal_notes || 'No personal study notes written.'}`;
             {article.quick_summary && (
               <div className="p-5 bg-[var(--sur)] border border-[var(--bd)]/45 rounded-2xl shadow-sm space-y-2.5">
                 <h3 className="text-xs font-extrabold text-[var(--t3)] uppercase tracking-wider">Quick Summary</h3>
-                <p className="text-xs text-[var(--t1)] leading-relaxed font-serif text-justify">{article.quick_summary}</p>
+                <div className="text-[var(--t1)] leading-relaxed font-serif text-justify" style={{ fontSize: `${newspaperFontSize}px` }}>
+                  {renderFormattedMarkdown(article.quick_summary, highlights, handleHighlightClick)}
+                </div>
               </div>
             )}
 
@@ -632,8 +784,8 @@ ${article.personal_notes || 'No personal study notes written.'}`;
 
               <div className="prose max-w-none">
                 {article.detail_markdown ? (
-                  <div className="space-y-4">
-                    {renderFormattedMarkdown(article.detail_markdown)}
+                  <div className="space-y-4 font-serif leading-relaxed" style={{ fontSize: `${newspaperFontSize}px` }}>
+                    {renderFormattedMarkdown(article.detail_markdown, highlights, handleHighlightClick)}
                   </div>
                 ) : (
                   <div className="text-center py-10 space-y-3 font-sans">
@@ -650,7 +802,9 @@ ${article.personal_notes || 'No personal study notes written.'}`;
             {article.source_excerpt && (
               <div className="p-4 bg-[var(--ra)]/15 border border-[var(--bd)]/30 rounded-2xl">
                 <h4 className="text-[10px] font-extrabold text-[var(--t3)] uppercase tracking-wider mb-2">Original Source Quote</h4>
-                <p className="text-xs text-[var(--t2)] italic font-serif leading-relaxed">"{article.source_excerpt}"</p>
+                <div className="text-[var(--t2)] italic font-serif leading-relaxed" style={{ fontSize: `${newspaperFontSize}px` }}>
+                  {renderFormattedMarkdown(`"${article.source_excerpt}"`, highlights, handleHighlightClick)}
+                </div>
               </div>
             )}
           </div>
@@ -2481,8 +2635,8 @@ STUDENT QUESTION: ${q}`;
                     </div>
                     <div className="p-4 bg-[var(--bg)] border border-[var(--bd)]/40 rounded-xl space-y-2 leading-relaxed">
                       <p className="text-[10px] font-extrabold text-[var(--t3)] uppercase tracking-wider">AI response</p>
-                      <div className="prose prose-sm max-w-none">
-                        {renderFormattedMarkdown(hist.answer_markdown)}
+                      <div className="prose max-w-none font-serif leading-relaxed" style={{ fontSize: `${newspaperFontSize}px` }}>
+                        {renderFormattedMarkdown(hist.answer_markdown, highlights, handleHighlightClick)}
                       </div>
                       <p className="text-[9px] text-[var(--t3)] font-mono pt-1">
                         Synthesized using {hist.article_codes_used.length} documents: {hist.article_codes_used.join(', ')}
@@ -2688,8 +2842,8 @@ ${s.markdown}`;
                 </div>
               </div>
 
-              <div className="prose max-w-none text-xs leading-relaxed text-[var(--t2)] text-justify">
-                {renderFormattedMarkdown(activeSummary.markdown)}
+              <div className="prose max-w-none leading-relaxed text-[var(--t2)] font-serif text-justify" style={{ fontSize: `${newspaperFontSize}px` }}>
+                {renderFormattedMarkdown(activeSummary.markdown, highlights, handleHighlightClick)}
               </div>
             </div>
           ) : (
@@ -3058,7 +3212,7 @@ ${art.personal_notes || ''}`).join('\n\n---\n\n');
 
   // --- RENDERING ROUTER ---
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onMouseUp={handleTextSelection}>
       {/* Search Header Panel */}
       <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4 p-4 bg-[var(--sur)] border border-[var(--bd)]/45 rounded-2xl shadow-sm">
         <div className="flex items-center gap-2.5">
@@ -3082,8 +3236,42 @@ ${art.personal_notes || ''}`).join('\n\n---\n\n');
             />
           </form>
 
-          {/* Quick Counter Badges */}
+          {/* Quick Counter Badges & Font Size Controls */}
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Font Size Adjuster widget */}
+            <div className="flex items-center gap-1.5 bg-[var(--bg)] border border-[var(--bd)]/60 rounded-xl px-2.5 py-1 text-xs font-sans shadow-2xs">
+              <span className="text-[10px] font-bold text-[var(--t3)] uppercase tracking-wider font-mono">Font Size:</span>
+              <button
+                type="button"
+                onClick={() => setNewspaperFontSize(prev => Math.max(12, prev - 2))}
+                className="w-5 h-5 flex items-center justify-center rounded bg-[var(--ra)] hover:bg-[var(--bd)]/40 text-[var(--t1)] font-bold transition cursor-pointer text-xs"
+                title="Decrease Font Size"
+              >
+                A-
+              </button>
+              <span className="font-mono text-xs font-bold text-[var(--gd)] min-w-[32px] text-center">
+                {newspaperFontSize}px
+              </span>
+              <button
+                type="button"
+                onClick={() => setNewspaperFontSize(prev => Math.min(32, prev + 2))}
+                className="w-5 h-5 flex items-center justify-center rounded bg-[var(--ra)] hover:bg-[var(--bd)]/40 text-[var(--t1)] font-bold transition cursor-pointer text-xs"
+                title="Increase Font Size"
+              >
+                A+
+              </button>
+              {newspaperFontSize !== 16 && (
+                <button
+                  type="button"
+                  onClick={() => setNewspaperFontSize(16)}
+                  className="text-[9px] font-mono text-[var(--t3)] hover:text-[var(--gd)] underline ml-1 cursor-pointer"
+                  title="Reset to Default (16px)"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
             <span className="px-2 py-1 bg-[var(--ra)] text-[var(--t2)] font-mono text-[9px] font-extrabold rounded-md border border-[var(--bd)]/40">
               {articles.length} Analyzed
             </span>
@@ -3237,6 +3425,305 @@ ${art.personal_notes || ''}`).join('\n\n---\n\n');
                 Confirm
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Text Selection Popup Modal for Newspaper Mapper */}
+      {showHighlightPopup && (
+        <div
+          id="newspaper-selection-popup"
+          className={`fixed z-50 bg-[var(--sur)] border-2 border-[var(--gd)] rounded-2xl shadow-2xl p-3 flex flex-col gap-2 font-sans transition-all duration-200 animate-fade-in ${
+            isPopupExpanded ? 'w-[420px] max-w-[92vw]' : 'w-[320px] max-w-[90vw]'
+          }`}
+          style={{
+            left: `${popupPosition.x}px`,
+            top: `${popupPosition.y}px`,
+            transform: 'translate(-50%, -100%)'
+          }}
+        >
+          {/* Header & Tabs */}
+          <div className="flex justify-between items-center border-b border-[var(--bd)] pb-2 gap-1">
+            <div className="flex gap-1 flex-1">
+              <button
+                type="button"
+                onClick={() => setPopupTab('highlight')}
+                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider cursor-pointer ${
+                  popupTab === 'highlight' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                }`}
+              >
+                🖌️ Mark / Underline
+              </button>
+              <button
+                type="button"
+                onClick={() => setPopupTab('ai')}
+                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider cursor-pointer ${
+                  popupTab === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                }`}
+              >
+                ✨ Ask AI
+              </button>
+              <button
+                type="button"
+                onClick={() => setPopupTab('note')}
+                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider cursor-pointer ${
+                  popupTab === 'note' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                }`}
+              >
+                ✍️ Note
+              </button>
+            </div>
+            <div className="flex items-center gap-1 pl-1 border-l border-[var(--bd)]/50">
+              <button
+                type="button"
+                onClick={() => setIsPopupExpanded(!isPopupExpanded)}
+                className="p-1 text-[var(--t3)] hover:text-[var(--t1)] hover:bg-[var(--ra)] rounded transition cursor-pointer"
+                title={isPopupExpanded ? "Compress window size" : "Expand window size"}
+              >
+                {isPopupExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHighlightPopup(false);
+                  setActiveHighlightItem(null);
+                  window.getSelection()?.removeAllRanges();
+                }}
+                className="p-1 text-[var(--t3)] hover:text-[var(--t1)] hover:bg-[var(--ra)] rounded transition cursor-pointer"
+                title="Close menu"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Selected text snippet preview */}
+          {selectedText && (
+            <div className="text-[10px] text-[var(--t2)] truncate font-serif italic border-l-2 border-[var(--gd)] pl-2 py-0.5 bg-[var(--ra)]/50 rounded-r">
+              "{selectedText}"
+            </div>
+          )}
+
+          {/* Tab Content Body */}
+          <div className="flex-1 overflow-y-auto space-y-2.5 max-h-[55vh] pr-0.5">
+            {popupTab === 'highlight' && (
+              <div className="space-y-3 py-1">
+                {/* Highlight Background Color Section */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] text-[var(--t2)] font-mono font-bold block uppercase tracking-wider">Highlight Background:</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('yellow', 'highlight')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-yellow-200 border border-yellow-400 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-yellow-950 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Yellow Background Highlight"
+                    >
+                      🟡 Yellow
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('green', 'highlight')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-emerald-300 border border-emerald-500 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-emerald-950 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Green Background Highlight"
+                    >
+                      🟢 Green
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('pink', 'highlight')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-pink-300 border border-pink-500 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-pink-950 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Pink Background Highlight"
+                    >
+                      🩷 Pink
+                    </button>
+                  </div>
+                </div>
+
+                {/* Underline Style Section */}
+                <div className="space-y-1.5 pt-1 border-t border-[var(--bd)]/40">
+                  <span className="text-[10px] text-[var(--t2)] font-mono font-bold block uppercase tracking-wider">Underline Text:</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('underline-gold', 'underline')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-[var(--gd)]/60 hover:bg-[var(--gd)]/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-[var(--gd)] underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Gold Underline"
+                    >
+                      ✍️ Gold
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('underline-emerald', 'underline')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-emerald-500/60 hover:bg-emerald-500/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-emerald-500 underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Emerald Underline"
+                    >
+                      ✍️ Emerald
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHighlight('underline-pink', 'underline')}
+                      className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-pink-500/60 hover:bg-pink-500/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-pink-500 underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                      title="Pink Underline"
+                    >
+                      ✍️ Pink
+                    </button>
+                  </div>
+                </div>
+
+                {(activeHighlightItem || highlights.some(h => h.text.toLowerCase() === selectedText.toLowerCase())) && (
+                  <div className="pt-2 border-t border-[var(--bd)]/40 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleUndoCurrentHighlight}
+                      className="w-full bg-red-500/10 text-red-600 hover:bg-red-500/20 border border-red-500/30 px-3 py-1.5 rounded-xl font-bold text-[10px] transition cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wider"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Undo / Remove Highlight</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {popupTab === 'ai' && (
+              <div className="space-y-2.5">
+                <div className="flex gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAiPopupLoading(true);
+                      setAiPopupResult('');
+                      const prompt = `Deconstruct and simplify this text for a UPSC aspirant: "${selectedText}"\n\nSTRICT RULE: Provide exactly 1 concise paragraph (3-4 sentences max) with a direct analogy. Do NOT write multiple paragraphs or huge lists. Do NOT hallucinate facts.`;
+                      const res = await callGemini(prompt);
+                      setAiPopupResult(res);
+                      setAiPopupLoading(false);
+                    }}
+                    className="bg-[var(--ra)] hover:bg-[var(--bd)]/40 text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)] text-[var(--t1)] flex items-center gap-1"
+                  >
+                    💡 Simplify Text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAiPopupLoading(true);
+                      setAiPopupResult('');
+                      const prompt = `What are the core high-yield exam takeaways for a UPSC student regarding this text: "${selectedText}"\n\nSTRICT RULE: Provide exactly 1 concise paragraph (3-4 sentences max) highlighting core syllabus takeaways. Do NOT write long essays. Do NOT hallucinate facts.`;
+                      const res = await callGemini(prompt);
+                      setAiPopupResult(res);
+                      setAiPopupLoading(false);
+                    }}
+                    className="bg-[var(--ra)] hover:bg-[var(--bd)]/40 text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)] text-[var(--t1)] flex items-center gap-1"
+                  >
+                    📝 UPSC Takeaways
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAiPopupLoading(true);
+                      setAiPopupResult('');
+                      const prompt = `Identify key terms, statutory provisions, or constitutional articles mentioned in or relevant to this excerpt: "${selectedText}"\n\nSTRICT RULE: Provide brief bullet points. Keep it clear and concise.`;
+                      const res = await callGemini(prompt);
+                      setAiPopupResult(res);
+                      setAiPopupLoading(false);
+                    }}
+                    className="bg-[var(--ra)] hover:bg-[var(--bd)]/40 text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)] text-[var(--t1)] flex items-center gap-1"
+                  >
+                    🔍 Key Terms
+                  </button>
+                </div>
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Ask AI about this excerpt..."
+                    value={aiPopupQuery}
+                    onChange={(e) => setAiPopupQuery(e.target.value)}
+                    onKeyDown={async (e) => {
+                      if (e.key === 'Enter' && aiPopupQuery.trim() && !aiPopupLoading) {
+                        setAiPopupLoading(true);
+                        setAiPopupResult('');
+                        const prompt = `You are a helpful UPSC mentor. Answer the student's question regarding this context:\n"${selectedText}"\n\nQuestion: ${aiPopupQuery}\n\nSTRICT RULE: Keep response concise (1-2 clear paragraphs).`;
+                        const res = await callGemini(prompt);
+                        setAiPopupResult(res);
+                        setAiPopupLoading(false);
+                      }
+                    }}
+                    className="flex-1 bg-[var(--ra)] text-[11px] px-2.5 py-1.5 rounded-lg border border-[var(--bd)] text-[var(--t1)] focus:outline-none focus:ring-1 focus:ring-[var(--gd)] font-sans"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!aiPopupQuery.trim() || aiPopupLoading) return;
+                      setAiPopupLoading(true);
+                      setAiPopupResult('');
+                      const prompt = `You are a helpful UPSC mentor. Answer the student's question regarding this context:\n"${selectedText}"\n\nQuestion: ${aiPopupQuery}\n\nSTRICT RULE: Keep response concise (1-2 clear paragraphs).`;
+                      const res = await callGemini(prompt);
+                      setAiPopupResult(res);
+                      setAiPopupLoading(false);
+                    }}
+                    disabled={aiPopupLoading || !aiPopupQuery.trim()}
+                    className="bg-[var(--gd)] hover:opacity-90 disabled:opacity-50 text-[var(--bg)] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition flex items-center gap-1"
+                  >
+                    {aiPopupLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                {aiPopupLoading && (
+                  <div className="p-3 bg-[var(--ra)]/50 rounded-xl text-center space-y-1.5 animate-pulse">
+                    <RefreshCw className="w-4 h-4 text-[var(--gd)] animate-spin mx-auto" />
+                    <p className="text-[10px] text-[var(--t2)] font-mono font-bold">Consulting AwareWolf AI...</p>
+                  </div>
+                )}
+
+                {aiPopupResult && (
+                  <div className="p-3 bg-[var(--bg)] border border-[var(--bd)] rounded-xl text-xs space-y-2 relative animate-fade-in">
+                    <div className="flex justify-between items-center border-b border-[var(--bd)]/40 pb-1">
+                      <span className="text-[9px] font-bold font-mono text-[var(--gd)] uppercase flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> AI Explanation
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(aiPopupResult);
+                          setCopiedAiResult(true);
+                          setTimeout(() => setCopiedAiResult(false), 2000);
+                        }}
+                        className="text-[9px] text-[var(--t3)] hover:text-[var(--t1)] font-mono flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedAiResult ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedAiResult ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-[var(--t1)] leading-relaxed font-serif max-h-48 overflow-y-auto">
+                      {renderFormattedMarkdown(aiPopupResult)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {popupTab === 'note' && (
+              <div className="space-y-2">
+                <textarea
+                  rows={3}
+                  value={customNoteText}
+                  onChange={(e) => setCustomNoteText(e.target.value)}
+                  placeholder="Attach a personal note or memory hook to this highlighted text..."
+                  className="w-full bg-[var(--ra)] border border-[var(--bd)] rounded-xl p-2.5 text-xs text-[var(--t1)] focus:outline-none focus:ring-1 focus:ring-[var(--gd)] font-sans leading-relaxed"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveCustomNote(customNoteText)}
+                    disabled={!customNoteText.trim()}
+                    className="bg-[var(--gd)] hover:opacity-90 disabled:opacity-50 text-[var(--bg)] px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition flex items-center gap-1 font-mono uppercase tracking-wider"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save Note</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

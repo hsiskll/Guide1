@@ -3,7 +3,7 @@ import {
   BookOpen, LayoutDashboard, Bookmark, Compass, Settings, 
   Menu, X, GraduationCap, Flame, Clock, Award, ShieldCheck, CheckCircle, Palette,
   Target, Check, Database, Search, ChevronLeft, ChevronRight, Timer, RefreshCw,
-  Minimize2, Maximize2, Play, Pause, CalendarCheck, Newspaper, Trophy
+  Minimize2, Maximize2, Play, Pause, CalendarCheck, Newspaper, Trophy, Image as ImageIcon, Upload, Undo2
 } from 'lucide-react';
 
 import { 
@@ -146,6 +146,14 @@ export default function App() {
   const [zenMode, setZenMode] = useState(false);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [showGoalsPopup, setShowGoalsPopup] = useState(false);
+
+  // Custom Background States
+  const [customBgUrl, setCustomBgUrl] = useState<string>(localStorage.getItem('cseguide_custom_bg') || '');
+  const [bgOpacity, setBgOpacity] = useState<number>(() => {
+    const saved = localStorage.getItem('cseguide_bg_opacity');
+    return saved ? parseFloat(saved) : 0.15;
+  });
+  const [showBgModal, setShowBgModal] = useState<boolean>(false);
 
   // Pomodoro Timer States
   const [pomoWorkMinutes, setPomoWorkMinutes] = useState<number>(25);
@@ -471,10 +479,8 @@ export default function App() {
           const customFolders = (parsed.folders || []).filter(f => !defaultIds.has(f.id));
           const mergedFolders = [...DEFAULT_FOLDERS, ...customFolders];
 
-          // Ensure default chapters are always present, while preserving user imported chapters
-          const defaultChIds = new Set(DEFAULT_CHAPTERS.map(ch => ch.id));
-          const customChapters = (parsed.chapters || []).filter(ch => !defaultChIds.has(ch.id));
-          const mergedChapters = [...DEFAULT_CHAPTERS, ...customChapters];
+          // User chapters preserved cleanly from DB without re-injecting deleted pre-loaded files
+          const mergedChapters = parsed.chapters || [];
 
           // Preserve only custom user flashcards or cards added/imported later via JSON or AI
           const userFlashcards = (parsed.flashcards || []).filter(fc => {
@@ -988,7 +994,7 @@ export default function App() {
           </div>
           <button 
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-1 text-[var(--gd)] border border-[var(--bd)] rounded-xl"
+            className="p-1 text-[var(--gd)] border border-[var(--bd)] rounded-xl cursor-pointer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -1321,7 +1327,7 @@ export default function App() {
                   const nextKey = keys[(currentIdx + 1) % keys.length];
                   handleSetTheme(nextKey);
                 }}
-                className="p-2 w-full rounded-xl border border-[var(--bd)] bg-[var(--sur)] text-[var(--gd)] hover:bg-[var(--ra)] flex items-center justify-center"
+                className="p-2 w-full rounded-xl border border-[var(--bd)] bg-[var(--sur)] text-[var(--gd)] hover:bg-[var(--ra)] flex items-center justify-center cursor-pointer"
                 title={`Cycle Theme (Current: ${THEME_PALETTES[theme].name})`}
               >
                 <Palette className="w-4 h-4" />
@@ -1374,15 +1380,19 @@ export default function App() {
       </div>
 
       {/* MAIN VIEWPORT */}
-      <main className={`${zenMode ? 'p-0 h-screen overflow-hidden' : 'p-4 sm:p-6 md:p-8 overflow-y-auto'} flex-1 relative bg-[var(--bg)] text-[var(--t1)]`}>
+      <main className={`${zenMode ? 'p-0 h-screen overflow-hidden' : 'p-4 sm:p-6 md:p-8 overflow-y-auto'} flex-1 min-w-0 relative bg-[var(--bg)] text-[var(--t1)]`}>
         {/* Dynamic Screen Personalization Background Overlay */}
-        {currentBg && (
+        {customBgUrl && (
           <div 
-            className="absolute inset-0 bg-cover bg-center pointer-events-none transition-all duration-700 opacity-[0.06] dark:opacity-[0.03] z-0"
-            style={{ backgroundImage: `url(${currentBg})` }}
+            className="absolute inset-0 bg-cover bg-center pointer-events-none transition-all duration-300 z-0"
+            style={{ 
+              backgroundImage: `url(${customBgUrl})`,
+              opacity: bgOpacity
+            }}
           />
         )}
-        
+
+
         {activeTab === 'dashboard' && (
           <DashboardTab
             state={state}
@@ -1547,6 +1557,20 @@ export default function App() {
               }
             }}
             onUpdateBackgrounds={handleUpdateBackgrounds}
+            customBgUrl={customBgUrl}
+            onUpdateCustomBgUrl={(url) => {
+              setCustomBgUrl(url);
+              if (url) {
+                localStorage.setItem('cseguide_custom_bg', url);
+              } else {
+                localStorage.removeItem('cseguide_custom_bg');
+              }
+            }}
+            bgOpacity={bgOpacity}
+            onUpdateBgOpacity={(val) => {
+              setBgOpacity(val);
+              localStorage.setItem('cseguide_bg_opacity', String(val));
+            }}
           />
         )}
 
@@ -1804,6 +1828,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+
     </div>
   );
 }

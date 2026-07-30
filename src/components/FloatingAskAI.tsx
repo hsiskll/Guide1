@@ -5,7 +5,7 @@ import {
   Compass, Award, BookOpen, AlertCircle, Maximize2, Minimize2,
   PanelRight, Plus, Edit, Check, History
 } from 'lucide-react';
-import { callGemini } from '../utils/gemini';
+import { callGemini, getStoredCustomInstructions } from '../utils/gemini';
 import { renderFormattedMarkdown } from '../utils/markdown';
 
 import AwareWolfLogo from './AwareWolfLogo';
@@ -195,7 +195,33 @@ export default function FloatingAskAI() {
         .map(m => `${m.role === 'user' ? 'Aspirant' : 'AwareWolf'}: ${m.content}`)
         .join('\n\n') + `\n\nAwareWolf:`;
 
-      const systemPrompt = `You are AwareWolf (🐺 AwareWolf) — the all-aware, sharp-eyed UPSC Civil Services examination mentor and scholar. You provide deep, analytical, and highly structured answers citing relevant Articles, historical precedents, and Supreme Court judgments where appropriate. Speak with confidence, wisdom, and razor-sharp intellect as AwareWolf, keeping your answers clear, concise, and focused on Civil Services core topics.\n\n${historyPrompt}`;
+      const userText = textToSend;
+      const isShortRequested = /short|one sentence|1 sentence|brief|quick|one line|1 line|summary|1 paragraph|one paragraph/i.test(userText);
+      const isInDepthRequested = /in depth|in-depth|detailed|elaborate|comprehensive|deep dive|explain thoroughly|full analysis|depth explanation/i.test(userText);
+
+      let lengthDirective = "";
+      if (isShortRequested) {
+        lengthDirective = "STRICT LENGTH RULE: The user specifically requested a SHORT answer. Answer in 1 or 2 concise, direct sentences ONLY. Do NOT write paragraphs, headers, or bullet lists.";
+      } else if (isInDepthRequested) {
+        lengthDirective = "FULL DEPTH DIRECTIVE: The user explicitly asked for an IN-DEPTH explanation. Utilize all your analytical capabilities, cite relevant Constitutional Articles, Supreme Court judgments, and historical precedents with structured headings and deep commentary.";
+      } else {
+        lengthDirective = "LENGTH RULE: Provide a direct, focused response in 1 or 2 clear paragraphs (max 3-4 sentences each). Do NOT over-elaborate or output massive essays unless explicitly asked.";
+      }
+
+      const customInstructions = getStoredCustomInstructions();
+      const customSection = customInstructions 
+        ? `\n\nUSER'S CUSTOM SYSTEM INSTRUCTIONS & BEHAVIOR PREFERENCES:\n${customInstructions}\n` 
+        : '';
+
+      const systemPrompt = `You are AwareWolf (🐺 AwareWolf) — the all-aware, sharp-eyed UPSC Civil Services examination mentor and scholar.
+
+${lengthDirective}
+${customSection}
+CRITICAL ANTI-HALLUCINATION RULE:
+Do NOT speculate, invent, or hallucinate facts, case laws, or numbers. If an answer or detail is unknown, explicitly state: "I do not have verifiable information on this point" rather than guessing.
+
+Conversation History:
+${historyPrompt}`;
 
       const aiResponse = await callGemini(systemPrompt);
 

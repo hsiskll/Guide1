@@ -703,29 +703,5 @@ const HAND_CRAFTED_CHAPTERS: Chapter[] = [
   }
 ];
 
-const parsed = segmentTextbookMarkdown(laxmikanthMarkdown, 'f-polity', 'Polity');
-const generated = loadAll95Chapters("f-polity");
-
-// Build DEFAULT_CHAPTERS by merging parsed and hand-crafted ones over the skeletal generated chapters
-export const DEFAULT_CHAPTERS: Chapter[] = generated.chapters.map(genCh => {
-  const parsedMatch = parsed.chapters.find(pc => pc.metadata?.chapter_number === genCh.metadata?.chapter_number);
-  if (parsedMatch) {
-    const oldId = parsedMatch.id;
-    // Retain stable ID & stable folder mapping
-    parsedMatch.id = genCh.id;
-    parsedMatch.folderId = genCh.folderId;
-    
-    // Update the topic chapter IDs and global parsed flashcards chapterId to map correctly
-    parsed.flashcards.forEach(fc => {
-      if (fc.chapterId === oldId) {
-        fc.chapterId = genCh.id;
-      }
-    });
-    
-    return parsedMatch;
-  }
-  const match = HAND_CRAFTED_CHAPTERS.find(hc => hc.metadata.chapter_number === genCh.metadata.chapter_number);
-  return match ? match : genCh;
-});
-
+export const DEFAULT_CHAPTERS: Chapter[] = [];
 export const DEFAULT_FLASHCARDS: Flashcard[] = [];

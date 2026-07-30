@@ -16,12 +16,25 @@ export function openExternalUrl(url: string) {
   }
 }
 
+export interface MarkdownHighlight {
+  id?: string;
+  text: string;
+  color: string;
+  style?: 'highlight' | 'underline';
+  note?: string;
+}
+
 /**
  * Parses markdown text into highly-styled React elements tailored to CSEGuide theme.
  * Handles headings (###, ##, #), bullet lists (*, -, •), numbered lists (1.), 
  * inline bold (**bold**), and inline code (`code`).
+ * Optionally renders highlighted/underlined text matches with interactive click handlers.
  */
-export function renderFormattedMarkdown(text: string | undefined): React.ReactNode {
+export function renderFormattedMarkdown(
+  text: string | undefined,
+  highlights?: MarkdownHighlight[],
+  onHighlightClick?: (h: MarkdownHighlight, e: React.MouseEvent) => void
+): React.ReactNode {
   if (!text) return null;
 
   const lines = text.split('\n');
@@ -30,6 +43,60 @@ export function renderFormattedMarkdown(text: string | undefined): React.ReactNo
   let inList = false;
   let listItems: React.ReactNode[] = [];
   let listKey = 0;
+
+  const renderHighlightedString = (rawText: string) => {
+    if (!highlights || highlights.length === 0 || !rawText) return rawText;
+
+    const validHighlights = highlights.filter(h => h.text && h.text.trim().length > 0);
+    if (validHighlights.length === 0) return rawText;
+
+    const sorted = [...validHighlights].sort((a, b) => b.text.length - a.text.length);
+    const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const patterns = sorted.map(h => escapeRegExp(h.text));
+
+    if (patterns.length === 0) return rawText;
+
+    try {
+      const regex = new RegExp(`(${patterns.join('|')})`, 'gi');
+      const parts = rawText.split(regex);
+
+      return parts.map((subPart, pIdx) => {
+        const match = sorted.find(h => h.text.toLowerCase() === subPart.toLowerCase());
+        if (match) {
+          const isUnderline = match.style === 'underline' || match.color.startsWith('underline');
+          const colorClass = isUnderline
+            ? (match.color === 'underline-emerald' ? 'bg-emerald-500/10 text-[var(--t1)] underline decoration-2 decoration-emerald-500 underline-offset-4' :
+               match.color === 'underline-pink' ? 'bg-pink-500/10 text-[var(--t1)] underline decoration-2 decoration-pink-500 underline-offset-4' :
+               'bg-[var(--gd)]/10 text-[var(--t1)] underline decoration-2 decoration-[var(--gd)] underline-offset-4')
+            : (match.color === 'green' ? 'bg-emerald-300 text-black' :
+               match.color === 'pink' ? 'bg-pink-300 text-black' :
+               'bg-yellow-200 text-black');
+
+          return (
+            <mark
+              key={pIdx}
+              className={`${colorClass} px-0.5 rounded font-serif select-text cursor-pointer hover:opacity-85 transition-all duration-150 inline-flex items-center gap-0.5`}
+              title={match.note ? `Note: ${match.note}` : "Click to view options, Ask AI, or notes"}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onHighlightClick) onHighlightClick(match, e);
+              }}
+            >
+              <span>{subPart}</span>
+              {match.note && (
+                <span className="inline-flex items-center justify-center text-[9px] bg-red-600 text-white rounded-full w-3.5 h-3.5 align-middle font-sans font-bold select-none ml-0.5">
+                  📝
+                </span>
+              )}
+            </mark>
+          );
+        }
+        return subPart;
+      });
+    } catch (e) {
+      return rawText;
+    }
+  };
 
   const parseInlineStyles = (lineText: string) => {
     // Splits text into text, bold (**bold**), code (`code`), standard markdown link ([text](url)), 
@@ -40,7 +107,7 @@ export function renderFormattedMarkdown(text: string | undefined): React.ReactNo
       if (!part) return null;
 
       if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={index} className="font-extrabold text-[var(--t1)]">{part.slice(2, -2)}</strong>;
+        return <strong key={index} className="font-extrabold text-[var(--t1)]">{renderHighlightedString(part.slice(2, -2))}</strong>;
       }
       if (part.startsWith('`') && part.endsWith('`')) {
         return <code key={index} className="px-1.5 py-0.5 bg-[var(--ra)] text-[var(--gd)] font-mono text-[10px] rounded border border-[var(--bd)]">{part.slice(1, -1)}</code>;
@@ -62,7 +129,7 @@ export function renderFormattedMarkdown(text: string | undefined): React.ReactNo
               }}
               className="text-[var(--gd)] hover:text-[var(--gd2)] underline font-medium transition-colors cursor-pointer"
             >
-              {linkText}
+              {renderHighlightedString(linkText)}
             </a>
           );
         }
@@ -102,7 +169,7 @@ export function renderFormattedMarkdown(text: string | undefined): React.ReactNo
           </a>
         );
       }
-      return part;
+      return renderHighlightedString(part);
     });
   };
 

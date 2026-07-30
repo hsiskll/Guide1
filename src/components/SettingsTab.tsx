@@ -1,9 +1,17 @@
 import React, { useState, useRef } from 'react';
 import { 
   Key, ShieldCheck, Download, Upload, Trash2, Check,
-  AlertCircle, RefreshCw, FileText, Sparkles, Palette
+  AlertCircle, RefreshCw, FileText, Sparkles, Palette, Image as ImageIcon, Undo2
 } from 'lucide-react';
-import { getStoredGeminiKey, setStoredGeminiKey, testGeminiConnection, getStoredGeminiModel, setStoredGeminiModel } from '../utils/gemini';
+import { 
+  getStoredGeminiKey, 
+  setStoredGeminiKey, 
+  testGeminiConnection, 
+  getStoredGeminiModel, 
+  setStoredGeminiModel,
+  getStoredCustomInstructions,
+  setStoredCustomInstructions
+} from '../utils/gemini';
 import { UPSCState } from '../types';
 
 interface SettingsTabProps {
@@ -16,6 +24,10 @@ interface SettingsTabProps {
   customSecondaryColor?: string;
   onUpdateCustomSecondaryColor?: (color: string) => void;
   onUpdateBackgrounds?: (backgrounds: Record<string, string>) => void;
+  customBgUrl?: string;
+  onUpdateCustomBgUrl?: (url: string) => void;
+  bgOpacity?: number;
+  onUpdateBgOpacity?: (opacity: number) => void;
 }
 
 const STANDARDS_FONTS = [
@@ -43,10 +55,16 @@ export default function SettingsTab({
   onUpdateUniversalFont,
   customSecondaryColor = '',
   onUpdateCustomSecondaryColor,
-  onUpdateBackgrounds
+  onUpdateBackgrounds,
+  customBgUrl = '',
+  onUpdateCustomBgUrl,
+  bgOpacity = 0.15,
+  onUpdateBgOpacity
 }: SettingsTabProps) {
   const [apiKey, setApiKey] = useState(getStoredGeminiKey());
   const [selectedModel, setSelectedModel] = useState(getStoredGeminiModel());
+  const [customInstructions, setCustomInstructions] = useState(getStoredCustomInstructions());
+  const [customInstSuccess, setCustomInstSuccess] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'success' | 'failed' | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -512,6 +530,286 @@ export default function SettingsTab({
               </button>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Custom AI Chat System Instructions & Persona Settings Card */}
+      <div id="custom_ai_chat_instructions_settings" className="bg-white p-5 rounded-lg border border-brand-navy/10 shadow-sm space-y-4 animate-fade-in">
+        <div className="flex items-center gap-2 border-b border-brand-navy/5 pb-2">
+          <Sparkles className="w-5 h-5 text-brand-gold" />
+          <h3 className="font-display font-bold text-sm uppercase text-brand-navy">Custom Instruction Adjustments for AI Chat</h3>
+        </div>
+
+        <p className="text-xs text-brand-slate font-serif leading-relaxed">
+          Customize how <strong>AwareWolf AI Chat</strong> responds to you across all study sessions. Add specific instructions regarding response style, tone, syllabus focus, preferred answer structures, or formatting constraints.
+        </p>
+
+        {/* Quick Presets */}
+        <div className="space-y-1.5 pt-1">
+          <label className="text-xs font-bold font-mono uppercase text-brand-navy block">
+            Quick Persona & Directive Presets:
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: '📝 Mains 3-Part Structure', text: 'Always format responses with 3 explicit sections: 1. Introduction (2 sentences), 2. Key Analytical Pointers (with subheadings), 3. Balanced Conclusion / Way Forward.' },
+              { label: '📊 Bullet-Point Summarizer', text: 'Provide extremely concise, high-yield bullet points. Avoid long narrative paragraphs. Highlight key Articles, Case Laws, and Committee Reports in bold.' },
+              { label: '💡 Simple & Conversational', text: 'Explain all concepts in clear, easy-to-understand conversational English with real-world analogies. Avoid unnecessarily dense academic jargon.' },
+              { label: '🧠 Socratic UPSC Quizzer', text: 'After answering my question, conclude with 1 thought-provoking Prelims statement or Mains analytical question to test my understanding.' },
+              { label: '⚖️ GS Paper 2 Focus', text: 'Emphasize Constitutional Articles, Supreme Court precedents, Statutory Provisions, and Sarkaria / Punchhi Commission recommendations.' }
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setCustomInstructions(preset.text)}
+                className="px-2.5 py-1 bg-brand-cream hover:bg-brand-gold/10 text-brand-navy hover:text-brand-gold border border-brand-navy/15 rounded-lg text-xs font-bold transition cursor-pointer"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Text Area */}
+        <div className="space-y-1.5">
+          <label className="text-xs font-bold font-mono uppercase text-brand-navy block">
+            Custom System Instructions for AI Chat:
+          </label>
+          <textarea
+            rows={5}
+            value={customInstructions}
+            onChange={(e) => {
+              setCustomInstructions(e.target.value);
+              setCustomInstSuccess(false);
+            }}
+            placeholder="Type your custom system instructions here... e.g. 'Always answer in bullet points. Highlight constitutional articles in bold. Keep answers under 200 words unless I ask for detailed notes.'"
+            className="w-full bg-brand-cream/50 border border-brand-navy/20 rounded-xl p-3 text-xs font-sans text-brand-navy focus:outline-none focus:ring-1 focus:ring-brand-gold leading-relaxed"
+          />
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-2 border-t border-brand-navy/5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStoredCustomInstructions(customInstructions);
+                setCustomInstSuccess(true);
+                setTimeout(() => setCustomInstSuccess(false), 3000);
+              }}
+              className="px-4 py-2 bg-brand-gold hover:opacity-90 text-brand-navy rounded-lg text-xs font-bold cursor-pointer transition uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-xs font-mono"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Save AI Custom Instructions</span>
+            </button>
+
+            {customInstructions.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomInstructions('');
+                  setStoredCustomInstructions('');
+                  setCustomInstSuccess(true);
+                  setTimeout(() => setCustomInstSuccess(false), 3000);
+                }}
+                className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold cursor-pointer transition uppercase tracking-wider flex items-center justify-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Instructions</span>
+              </button>
+            )}
+          </div>
+
+          {customInstSuccess && (
+            <span className="text-xs font-bold font-mono text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 animate-fade-in flex items-center gap-1.5">
+              <Check className="w-4 h-4 text-emerald-600" />
+              <span>Custom Instructions Saved for AI Chat!</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Custom Study Desk Background & Opacity Settings Card */}
+      <div id="custom_desk_background_settings" className="bg-white p-5 rounded-lg border border-brand-navy/10 shadow-sm space-y-4 animate-fade-in">
+        <div className="flex items-center gap-2 border-b border-brand-navy/5 pb-2">
+          <ImageIcon className="w-5 h-5 text-brand-gold" />
+          <h3 className="font-display font-bold text-sm uppercase text-brand-navy">Custom Study Desk Background & Opacity Settings</h3>
+        </div>
+
+        <p className="text-xs text-brand-slate font-serif leading-relaxed">
+          Personalize your main study desk workspace with a custom photo or wallpaper. Adjust the opacity slider to control watermark intensity so text and metrics remain ultra-readable.
+        </p>
+
+        <div className="space-y-4 pt-1">
+          {/* 1. Upload File or Drag & Drop */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold font-mono uppercase text-brand-navy block">
+              1. Upload Custom Image File from Computer:
+            </label>
+            <label 
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files?.[0];
+                if (file && file.type.startsWith('image/')) {
+                  const reader = new FileReader();
+                  reader.onload = (event) => {
+                    const result = event.target?.result as string;
+                    if (result) {
+                      onUpdateCustomBgUrl?.(result);
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }
+              }}
+              className="p-4 rounded-xl border-2 border-dashed border-brand-navy/20 hover:border-brand-gold bg-brand-cream/30 transition cursor-pointer flex flex-col items-center justify-center gap-2 group text-center"
+            >
+              <div className="p-2.5 rounded-full bg-white border border-brand-navy/15 group-hover:scale-105 transition shadow-xs">
+                <Upload className="w-5 h-5 text-brand-gold" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-brand-navy block">Click to Browse or Drag & Drop Image File Here</span>
+                <span className="text-[10px] text-brand-slate block">Supports JPG, PNG, WEBP, GIF photos</span>
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                      const result = event.target?.result as string;
+                      if (result) {
+                        onUpdateCustomBgUrl?.(result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          {/* 2. Curated Wallpapers Preset Grid */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold font-mono uppercase text-brand-navy block">
+              2. Or Pick a Curated Academic Wallpaper Preset:
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {[
+                { name: 'Classic Library', url: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1200&q=80' },
+                { name: 'Leather Parchment', url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=1200&q=80' },
+                { name: 'Vintage Desk', url: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=1200&q=80' },
+                { name: 'Subtle Geometry', url: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1200&q=80' },
+                { name: 'Warm Sunset Study', url: 'https://images.unsplash.com/photo-1495616811223-4d98c6e9c869?auto=format&fit=crop&w=1200&q=80' },
+                { name: 'Dark Constellations', url: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=1200&q=80' }
+              ].map((preset) => {
+                const isSelected = customBgUrl === preset.url;
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => onUpdateCustomBgUrl?.(preset.url)}
+                    className={`group relative h-16 rounded-xl overflow-hidden border transition cursor-pointer ${
+                      isSelected ? 'border-2 border-brand-gold ring-2 ring-brand-gold/30 scale-98' : 'border-brand-navy/15 opacity-80 hover:opacity-100'
+                    }`}
+                  >
+                    <img 
+                      src={preset.url} 
+                      alt={preset.name}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                    />
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center p-1 text-center">
+                      <span className="text-[10px] font-bold text-white leading-tight">{preset.name}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Direct Image URL Input */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold font-mono uppercase text-brand-navy block">
+              3. Or Paste Direct Image Web Link (URL):
+            </label>
+            <input
+              type="text"
+              placeholder="https://images.unsplash.com/... or paste image link"
+              value={customBgUrl}
+              onChange={(e) => onUpdateCustomBgUrl?.(e.target.value)}
+              className="w-full bg-brand-cream border border-brand-navy/20 rounded-lg p-2.5 text-xs font-mono text-brand-navy focus:outline-none focus:ring-1 focus:ring-brand-gold"
+            />
+          </div>
+
+          {/* 4. Opacity Slider Control */}
+          <div className="space-y-2 bg-brand-cream/40 p-3.5 rounded-xl border border-brand-navy/15">
+            <div className="flex justify-between items-center text-xs">
+              <span className="font-bold text-brand-navy flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 text-brand-gold" />
+                Desk Background Opacity Control:
+              </span>
+              <span className="font-mono font-bold text-sm text-brand-navy bg-white px-2.5 py-0.5 rounded border border-brand-navy/15">
+                {Math.round(bgOpacity * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={bgOpacity}
+              onChange={(e) => onUpdateBgOpacity?.(parseFloat(e.target.value))}
+              className="w-full accent-brand-gold h-2 bg-brand-navy/20 rounded-lg appearance-none cursor-pointer"
+            />
+            <div className="flex justify-between text-[9px] font-mono text-brand-slate">
+              <span>0% (Transparent)</span>
+              <span>15% (Recommended Watermark)</span>
+              <span>50%</span>
+              <span>100% (Solid Image)</span>
+            </div>
+          </div>
+
+          {/* Live Preview Box */}
+          {customBgUrl ? (
+            <div className="relative rounded-xl overflow-hidden border border-brand-navy/20 h-28 bg-gray-100 flex items-center justify-center shadow-inner">
+              <div
+                className="absolute inset-0 bg-cover bg-center pointer-events-none transition-all duration-150"
+                style={{
+                  backgroundImage: `url(${customBgUrl})`,
+                  opacity: bgOpacity
+                }}
+              />
+              <div className="relative z-10 text-center bg-white/90 backdrop-blur-md px-4 py-2 rounded-xl border border-brand-navy/20 shadow-md">
+                <span className="text-xs font-bold font-serif text-brand-navy block">
+                  Live Study Desk Background Preview
+                </span>
+                <span className="text-[10px] text-brand-slate font-mono block">
+                  Opacity: {Math.round(bgOpacity * 100)}%
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl border border-dashed border-brand-navy/20 text-center text-xs text-brand-slate">
+              No background image set. Select a wallpaper or upload a photo above.
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          {customBgUrl && (
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => onUpdateCustomBgUrl?.('')}
+                className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold cursor-pointer transition uppercase tracking-wider flex items-center gap-1.5"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>Clear Custom Background</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

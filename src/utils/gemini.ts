@@ -20,6 +20,16 @@ export function setStoredGeminiModel(model: string): void {
   localStorage.setItem('cseguide_gemini_model', model);
 }
 
+// Retrieve custom system instructions for AI Chat from localStorage
+export function getStoredCustomInstructions(): string {
+  return localStorage.getItem('cseguide_custom_instructions') || '';
+}
+
+// Store custom system instructions for AI Chat in localStorage
+export function setStoredCustomInstructions(instructions: string): void {
+  localStorage.setItem('cseguide_custom_instructions', instructions.trim());
+}
+
 // Initialize the Google GenAI client dynamically
 export function getGeminiClient(customKey?: string): GoogleGenAI {
   const key = customKey || getStoredGeminiKey();

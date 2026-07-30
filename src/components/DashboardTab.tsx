@@ -600,7 +600,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
   return (
     <div id="dashboard_tab" className="space-y-6 text-left">
       {/* Welcome Banner */}
-      <div className="bg-[var(--sur)] text-[var(--t1)] rounded-3xl p-6 border border-[var(--bd)] relative overflow-hidden shadow-sm">
+      <div className="bg-[var(--sur)] text-[var(--t1)] rounded-3xl p-6 border-2 border-[var(--bd)] relative overflow-hidden shadow-lg backdrop-blur-md">
         <div className="absolute top-0 right-0 w-64 h-64 bg-[var(--gg)] rounded-full blur-2xl pointer-events-none"></div>
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 relative z-10">
           <div>
@@ -612,7 +612,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
               <h1 className="text-2xl md:text-3xl font-bold font-serif tracking-tight text-[var(--t1)]">
                 Hello, {state.settings?.goal?.userName || 'Ray'}
               </h1>
-              <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--gd)] bg-[var(--ra)] border border-[var(--bd)] px-2.5 py-1 rounded-xl flex items-center gap-1.5 w-fit">
+              <span className="text-[10px] sm:text-xs font-mono font-medium text-[var(--gd)] bg-[var(--ra)] border-2 border-[var(--bd)] px-2.5 py-1 rounded-xl flex items-center gap-1.5 w-fit shadow-2xs">
                 <Calendar className="w-3.5 h-3.5" />
                 {formattedDay}, {formattedDate}
               </span>
@@ -622,7 +622,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
             </p>
           </div>
           
-          <div className="flex items-center gap-6 bg-[var(--ra)] px-5 py-3 rounded-2xl border border-[var(--bd)] self-start md:self-auto">
+          <div className="flex items-center gap-6 bg-[var(--ra)] px-5 py-3 rounded-2xl border-2 border-[var(--bd)] shadow-xs self-start md:self-auto">
             <div className="flex items-center gap-2">
               <Flame className={`w-8 h-8 ${streak > 0 ? 'text-amber-500 fill-amber-500' : 'text-[var(--t3)]'}`} />
               <div>
@@ -640,7 +640,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
       </div>
 
       {/* Scholar's Journal & Planner (Monthly/Weekly style) */}
-      <div id="scholars_journal_planner" className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] space-y-4">
+      <div id="scholars_journal_planner" className="bg-[var(--sur)] p-5 rounded-3xl border-2 border-[var(--bd)] shadow-lg space-y-4 backdrop-blur-md">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[var(--bd)] pb-3">
           <div className="flex items-center gap-2 text-left">
             <ListTodo className="w-5 h-5 text-[var(--gd)]" />
@@ -837,13 +837,13 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
             )}
 
             {/* Quick Helper Explainer */}
-            <div className="bg-[var(--sur)] p-3 rounded-xl border border-[var(--bd)] text-[11px] text-[var(--t3)] leading-relaxed flex items-start gap-2 font-serif italic">
+            <div className="bg-[var(--sur)] p-3 rounded-xl border-2 border-[var(--bd)] shadow-xs text-[11px] text-[var(--t3)] leading-relaxed flex items-start gap-2 font-serif italic">
               <CalendarDays className="w-4 h-4 text-[var(--gd)] shrink-0 mt-0.5" />
               <span>Select any date from the planner calendar to log daily study quotas, schedule Leitner revisions or write targets. June 25th contains your current targets!</span>
             </div>
 
             {/* Personal Long-Term Goals List */}
-            <div className="space-y-2 bg-[var(--sur)] p-3 rounded-xl border border-[var(--bd)] text-left">
+            <div className="space-y-2 bg-[var(--sur)] p-3 rounded-xl border-2 border-[var(--bd)] shadow-sm text-left">
               <div className="flex justify-between items-center">
                 <span className="text-xs font-bold text-[var(--t1)]">Scholar's Personal Milestones</span>
                 <span className="text-[9px] uppercase font-mono font-bold text-[var(--t3)]">
@@ -911,7 +911,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
 
           {/* RIGHT PANEL: SELECTED DAY DETAILS, CHECKLIST, LEITNER AND GOALS */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="bg-[var(--ra)] p-4 rounded-2xl border border-[var(--bd)] space-y-4 text-left">
+            <div className="bg-[var(--sur)] p-4 sm:p-5 rounded-2xl border-2 border-[var(--bd)] shadow-md space-y-4 text-left">
               <div className="flex justify-between items-center border-b border-[var(--bd)] pb-2.5">
                 <span className="text-xs font-bold text-[var(--gd)] font-mono flex items-center gap-1.5">
                   <Target className="w-3.5 h-3.5" />
@@ -1164,7 +1164,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
       </div>
 
       {/* AwareWolf's Cards Due & Intelligence Queue (Compact & Fun) */}
-      <div id="awarewolf_cards_due_deck" className="bg-[var(--sur)] p-4 sm:p-5 rounded-3xl border border-[var(--bd)] space-y-3.5 animate-fade-in shadow-xs">
+      <div id="awarewolf_cards_due_deck" className="bg-[var(--sur)] p-4 sm:p-5 rounded-3xl border-2 border-[var(--bd)] shadow-lg backdrop-blur-md space-y-3.5 animate-fade-in">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-[var(--bd)] pb-3">
           <div className="flex items-center gap-3">
             <AwareWolfLogo size="sm" />
@@ -1181,7 +1181,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
 
           <button
             onClick={onNavigateToLeitner}
-            className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition self-start sm:self-auto cursor-pointer shadow-3xs"
+            className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition self-start sm:self-auto cursor-pointer shadow-sm"
           >
             <Sparkles className="w-3.5 h-3.5 fill-[var(--bg)]" />
             <span>Launch Memory Deck ({dueCards.length})</span>
@@ -1202,7 +1202,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                     onNavigateToChapter(item.chapterId, item.topicId, item.tabId);
                   }
                 }}
-                className="bg-[var(--ra)]/60 hover:bg-[var(--ra)] border border-[var(--bd)] hover:border-[var(--gd)]/50 rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition duration-150 cursor-pointer group text-left shadow-3xs"
+                className="bg-[var(--ra)]/80 hover:bg-[var(--ra)] border-2 border-[var(--bd)] hover:border-[var(--gd)]/60 rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition duration-150 cursor-pointer group text-left shadow-xs hover:shadow-md"
               >
                 <div className="flex justify-between items-center text-[9px] font-mono">
                   <span className="font-bold text-[var(--gd)] bg-[var(--gd)]/10 px-2 py-0.5 rounded-md border border-[var(--gd)]/20">
@@ -1233,7 +1233,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Progress & Target Section */}
-        <div className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] flex flex-col justify-between">
+        <div className="bg-[var(--sur)] p-5 rounded-3xl border-2 border-[var(--bd)] shadow-lg backdrop-blur-md flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 mb-3">
               <Clock className="w-5 h-5 text-[var(--gd)]" />
@@ -1250,7 +1250,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                 <p className="text-2xl font-mono font-bold text-[var(--t1)]">{minutesToday} <span className="text-xs text-[var(--t3)] font-sans">/ {dailyTarget} min</span></p>
                 <p className="text-[10px] uppercase font-bold text-[var(--t3)]">Time logged today</p>
               </div>
-              <span className="text-xs font-bold text-[var(--bg)] bg-[var(--gd)] px-2.5 py-1 rounded-xl">
+              <span className="text-xs font-bold text-[var(--bg)] bg-[var(--gd)] px-2.5 py-1 rounded-xl shadow-xs">
                 {progressPercent}% Complete
               </span>
             </div>
@@ -1264,7 +1264,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
             </div>
 
             {progressPercent >= 100 ? (
-              <div className="flex items-center gap-1.5 text-[var(--ok)] bg-emerald-500/10 border border-[var(--ok)]/20 rounded-2xl p-2.5 text-xs">
+              <div className="flex items-center gap-1.5 text-[var(--ok)] bg-emerald-500/10 border border-[var(--ok)]/20 rounded-2xl p-2.5 text-xs font-medium">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Excellent! Daily scholar quota achieved.</span>
               </div>
@@ -1277,7 +1277,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
         </div>
 
         {/* Leitner Spaced-Repetition Deck Promotion */}
-        <div className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] flex flex-col justify-between relative overflow-hidden">
+        <div className="bg-[var(--sur)] p-5 rounded-3xl border-2 border-[var(--bd)] shadow-lg backdrop-blur-md flex flex-col justify-between relative overflow-hidden">
           <div className="absolute top-2 right-2 opacity-5">
             <Calendar className="w-24 h-24 text-[var(--t1)]" />
           </div>
@@ -1292,7 +1292,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
           </div>
 
           <div className="space-y-3">
-            <div className="bg-[var(--ra)] border-l-2 border-[var(--gd)] p-3 rounded-2xl">
+            <div className="bg-[var(--ra)] border-l-2 border-[var(--gd)] border-y border-r border-[var(--bd)] p-3 rounded-2xl shadow-xs">
               <div className="flex justify-between items-center">
                 <span className="text-xs font-bold text-[var(--t1)]">Cards Due for Review</span>
                 <span className="font-mono text-sm font-bold bg-[var(--sur)] text-[var(--gd)] px-2 py-0.5 border border-[var(--bd)] rounded-lg">
@@ -1313,7 +1313,7 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
         </div>
 
         {/* Saved Bookmarks */}
-        <div className="bg-[var(--sur)] p-5 rounded-3xl border border-[var(--bd)] flex flex-col justify-between">
+        <div className="bg-[var(--sur)] p-5 rounded-3xl border-2 border-[var(--bd)] shadow-lg backdrop-blur-md flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 mb-3">
               <Bookmark className="w-5 h-5 text-[var(--gd)]" />

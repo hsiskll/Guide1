@@ -5,9 +5,9 @@ import {
   Sliders, Award, RefreshCw, Layers, CheckCircle2,
   BookMarked, HelpCircle, FileText, Compass, Clock, Check,
   ArrowLeft, BrainCircuit, PenTool, Globe, ChevronDown, ChevronUp, Eye, EyeOff, Upload,
-  Highlighter, Trash2, X, Undo2
+  Highlighter, Trash2, X, Undo2, Maximize2, Minimize2, BookmarkPlus
 } from 'lucide-react';
-import { Chapter, Topic, PYQQuestion, TopicProgress, MCQItem, ThemeKey, UPSCState, Flashcard } from '../types';
+import { Chapter, Topic, PYQQuestion, TopicProgress, MCQItem, ThemeKey, UPSCState, Flashcard, LessonSlide } from '../types';
 import { DEFAULT_PYQS } from '../data/defaultSyllabus';
 import { PYQ_QUESTIONS } from '../data/pyqQuestions';
 import { callGemini, generateMCQDrill, getStoredGeminiModel } from '../utils/gemini';
@@ -22,7 +22,8 @@ if (typeof window !== 'undefined') {
 
 interface SavedHighlight {
   text: string;
-  color: 'yellow' | 'green' | 'pink';
+  color: 'yellow' | 'green' | 'pink' | 'underline' | 'underline-gold' | 'underline-emerald' | 'underline-pink' | string;
+  style?: 'highlight' | 'underline';
   pIdx?: number;
   start?: number;
   end?: number;
@@ -47,12 +48,18 @@ function getSelectionCharacterOffsetWithin(element: HTMLElement) {
 function parseInlineMarkdown(text: string): React.ReactNode[] {
   if (!text) return [];
 
-  const tokenRegex = /(\*\*.*?\*\*|__.*?__|\*.*?\*|_.*?_|`.*?`)/g;
+  const tokenRegex = /(\*\*.*?\*\*|__.*?__|\*.*?\*|_.*?_|`.*?`|<u>.*?<\/u>|\+\+.*?\+\+)/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, index) => {
     if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
       return <strong key={index} className="font-bold text-[var(--t1)]">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('<u>') && part.endsWith('</u>')) {
+      return <u key={index} className="underline decoration-2 decoration-[var(--gd)] underline-offset-2 font-medium text-[var(--t1)]">{part.slice(3, -4)}</u>;
+    }
+    if (part.startsWith('++') && part.endsWith('++')) {
+      return <u key={index} className="underline decoration-2 decoration-[var(--gd)] underline-offset-2 font-medium text-[var(--t1)]">{part.slice(2, -2)}</u>;
     }
     if (part.startsWith('*') && part.endsWith('*')) {
       return <em key={index} className="italic text-[var(--t2)]">{part.slice(1, -1)}</em>;
@@ -332,6 +339,9 @@ export default function ChapterReaderTab({
   const [popupPosition, setPopupPosition] = useState({ x: 0, y: 0 });
   const [selectedText, setSelectedText] = useState('');
   const [selectionDetails, setSelectionDetails] = useState<{ pIdx: number; start: number; end: number } | null>(null);
+  const [activeHighlightItem, setActiveHighlightItem] = useState<SavedHighlight | null>(null);
+  const [isPopupExpanded, setIsPopupExpanded] = useState<boolean>(false);
+  const [noteSaveSuccess, setNoteSaveSuccess] = useState<boolean>(false);
 
   // States for Custom Selection Menu, AI & Note Annotations
   const [popupTab, setPopupTab] = useState<'highlight' | 'ai' | 'note'>('highlight');
@@ -798,50 +808,93 @@ Filter these questions. Return a JSON array containing ONLY the matching IDs of 
     }
   };
 
-  const handleSaveHighlight = (color: 'yellow' | 'green' | 'pink') => {
+  const handleSaveHighlight = (color: string, style: 'highlight' | 'underline' = 'highlight') => {
     if (!selectedText || !chapter?.id || !currentTopic?.id) return;
 
-    const newHighlight: SavedHighlight = {
-      text: selectedText,
-      color,
-      pIdx: selectionDetails?.pIdx,
-      start: selectionDetails?.start,
-      end: selectionDetails?.end
-    };
+    if (activeHighlightItem) {
+      const updated = highlights.map(h => {
+        if (
+          (h.pIdx === activeHighlightItem.pIdx && h.start === activeHighlightItem.start && h.end === activeHighlightItem.end) ||
+          (h.text === activeHighlightItem.text)
+        ) {
+          return { ...h, color, style };
+        }
+        return h;
+      });
+      setHighlights(updated);
+      localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+    } else {
+      const newHighlight: SavedHighlight = {
+        text: selectedText,
+        color,
+        style,
+        pIdx: selectionDetails?.pIdx,
+        start: selectionDetails?.start,
+        end: selectionDetails?.end
+      };
 
-    const updated = [...highlights, newHighlight];
-    setHighlights(updated);
-    localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+      const updated = [...highlights, newHighlight];
+      setHighlights(updated);
+      localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+    }
 
     // Clear selection
     window.getSelection()?.removeAllRanges();
     setShowHighlightPopup(false);
     setSelectedText('');
     setSelectionDetails(null);
+    setActiveHighlightItem(null);
   };
 
   const handleSaveCustomNote = (noteText: string, color: 'yellow' | 'green' | 'pink') => {
     if (!selectedText || !chapter?.id || !currentTopic?.id || !noteText.trim()) return;
 
-    const newHighlight: SavedHighlight = {
-      text: selectedText,
-      color,
-      pIdx: selectionDetails?.pIdx,
-      start: selectionDetails?.start,
-      end: selectionDetails?.end,
-      note: noteText.trim()
-    };
+    if (activeHighlightItem) {
+      const updated = highlights.map(h => {
+        if (
+          (h.pIdx === activeHighlightItem.pIdx && h.start === activeHighlightItem.start && h.end === activeHighlightItem.end) ||
+          (h.text === activeHighlightItem.text)
+        ) {
+          return { ...h, color, note: noteText.trim() };
+        }
+        return h;
+      });
+      setHighlights(updated);
+      localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+    } else {
+      const newHighlight: SavedHighlight = {
+        text: selectedText,
+        color,
+        pIdx: selectionDetails?.pIdx,
+        start: selectionDetails?.start,
+        end: selectionDetails?.end,
+        note: noteText.trim()
+      };
 
-    const updated = [...highlights, newHighlight];
-    setHighlights(updated);
-    localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+      const updated = [...highlights, newHighlight];
+      setHighlights(updated);
+      localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+    }
 
     // Clear selection & reset
     window.getSelection()?.removeAllRanges();
     setShowHighlightPopup(false);
     setSelectedText('');
     setSelectionDetails(null);
+    setActiveHighlightItem(null);
     setCustomNoteText('');
+  };
+
+  const handleUndoCurrentHighlight = () => {
+    if (activeHighlightItem) {
+      handleRemoveSpecificHighlightInstance(activeHighlightItem);
+    } else if (selectedText) {
+      handleRemoveSpecificHighlight(selectedText);
+    }
+    window.getSelection()?.removeAllRanges();
+    setShowHighlightPopup(false);
+    setActiveHighlightItem(null);
+    setSelectedText('');
   };
 
   const handleClearHighlights = () => {
@@ -915,10 +968,14 @@ Filter these questions. Return a JSON array containing ONLY the matching IDs of 
         }
 
         // Add the highlight mark element
-        const colorClass = 
-          h.color === 'green' ? 'bg-emerald-300 text-black' :
-          h.color === 'pink' ? 'bg-pink-300 text-black' :
-          'bg-yellow-200 text-black';
+        const isUnderline = h.style === 'underline' || h.color.startsWith('underline');
+        const colorClass = isUnderline
+          ? (h.color === 'underline-emerald' ? 'bg-emerald-500/10 text-[var(--t1)] underline decoration-2 decoration-emerald-500 underline-offset-4' :
+             h.color === 'underline-pink' ? 'bg-pink-500/10 text-[var(--t1)] underline decoration-2 decoration-pink-500 underline-offset-4' :
+             'bg-[var(--gd)]/10 text-[var(--t1)] underline decoration-2 decoration-[var(--gd)] underline-offset-4')
+          : (h.color === 'green' ? 'bg-emerald-300 text-black' :
+             h.color === 'pink' ? 'bg-pink-300 text-black' :
+             'bg-yellow-200 text-black');
 
         const highlightedText = para.substring(start, end);
         const hasNote = h.note && h.note.trim().length > 0;
@@ -929,16 +986,22 @@ Filter these questions. Return a JSON array containing ONLY the matching IDs of 
               className={`${colorClass} px-0.5 rounded font-serif select-text cursor-pointer hover:opacity-90 transition-all duration-150 ${
                 hasNote ? 'border-b-2 border-dashed border-red-600 font-medium' : ''
               }`}
-              title={hasNote ? "Click to view personal note" : "Click to remove highlight"}
+              title="Click to view options, Ask AI, or notes"
               onClick={(e) => {
                 e.stopPropagation();
-                if (hasNote) {
-                  setPopupPosition({ x: e.clientX, y: e.clientY + window.scrollY - 30 });
-                  setActiveNoteHighlight(h);
-                  setIsEditingNote(false);
-                } else {
-                  handleRemoveSpecificHighlightInstance(h);
-                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                setPopupPosition({
+                  x: rect.left + rect.width / 2,
+                  y: Math.max(20, rect.top - 10)
+                });
+                setSelectedText(h.text || highlightedText);
+                setSelectionDetails({ pIdx: h.pIdx, start: h.start, end: h.end });
+                setActiveHighlightItem(h);
+                setCustomNoteText(h.note || '');
+                setAiPopupQuery('');
+                setAiPopupResult('');
+                setPopupTab('highlight');
+                setShowHighlightPopup(true);
               }}
             >
               {highlightedText}
@@ -989,16 +1052,34 @@ Filter these questions. Return a JSON array containing ONLY the matching IDs of 
     return parts.map((part, index) => {
       const match = sortedHighlights.find(h => h.text.toLowerCase() === part.toLowerCase());
       if (match) {
-        const colorClass = 
-          match.color === 'green' ? 'bg-emerald-300 text-black' :
-          match.color === 'pink' ? 'bg-pink-300 text-black' :
-          'bg-yellow-200 text-black'; // yellow
+        const isUnderline = match.style === 'underline' || match.color.startsWith('underline');
+        const colorClass = isUnderline
+          ? (match.color === 'underline-emerald' ? 'bg-emerald-500/10 text-[var(--t1)] underline decoration-2 decoration-emerald-500 underline-offset-4' :
+             match.color === 'underline-pink' ? 'bg-pink-500/10 text-[var(--t1)] underline decoration-2 decoration-pink-500 underline-offset-4' :
+             'bg-[var(--gd)]/10 text-[var(--t1)] underline decoration-2 decoration-[var(--gd)] underline-offset-4')
+          : (match.color === 'green' ? 'bg-emerald-300 text-black' :
+             match.color === 'pink' ? 'bg-pink-300 text-black' :
+             'bg-yellow-200 text-black');
         return (
           <mark 
             key={index} 
             className={`${colorClass} px-0.5 rounded font-serif select-text cursor-pointer hover:opacity-80 transition-all duration-150`}
-            title="Click to remove highlight"
-            onClick={() => handleRemoveSpecificHighlight(part)}
+            title="Click to view options, Ask AI, or notes"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              setPopupPosition({
+                x: rect.left + rect.width / 2,
+                y: Math.max(20, rect.top - 10)
+              });
+              setSelectedText(part);
+              setActiveHighlightItem(match || null);
+              setCustomNoteText(match?.note || '');
+              setAiPopupQuery('');
+              setAiPopupResult('');
+              setPopupTab('highlight');
+              setShowHighlightPopup(true);
+            }}
           >
             {part}
           </mark>
@@ -1025,20 +1106,41 @@ Filter these questions. Return a JSON array containing ONLY the matching IDs of 
     setMainsAttachment(null);
     setMainsAttachmentError('');
     setSelectionText('');
-    setMcqAnswers({});
     
-    // Load historical progress selections
-    if (currentTopic) {
+    // Load historical progress selections & saved MCQ attempts
+    if (chapter?.id && currentTopic?.id) {
       setPyqAnswers(savedProgress[currentTopic.id]?.pyq || {});
+      
+      const savedMcqAnswersStr = localStorage.getItem(`cseguide_mcq_answers_${chapter.id}_${currentTopic.id}`);
+      if (savedMcqAnswersStr) {
+        try {
+          setMcqAnswers(JSON.parse(savedMcqAnswersStr));
+        } catch {
+          setMcqAnswers({});
+        }
+      } else {
+        setMcqAnswers({});
+      }
+
       if (currentTopic.mcqs && currentTopic.mcqs.length > 0) {
         setGeneratedMCQs(currentTopic.mcqs);
       } else {
-        setGeneratedMCQs([]);
+        const savedGenMcqsStr = localStorage.getItem(`cseguide_generated_mcqs_${chapter.id}_${currentTopic.id}`);
+        if (savedGenMcqsStr) {
+          try {
+            setGeneratedMCQs(JSON.parse(savedGenMcqsStr));
+          } catch {
+            setGeneratedMCQs([]);
+          }
+        } else {
+          setGeneratedMCQs([]);
+        }
       }
     } else {
+      setMcqAnswers({});
       setGeneratedMCQs([]);
     }
-  }, [activeTopicIdx, currentTopic?.id]);
+  }, [activeTopicIdx, currentTopic?.id, chapter?.id]);
 
   const onLogMinutesRef = useRef(onLogMinutes);
   useEffect(() => {
@@ -1410,13 +1512,13 @@ An image or PDF containing the handwritten answer draft is attached to this requ
   }
 
   return (
-    <div className={`flex flex-col lg:flex-row ${zenMode ? 'h-screen' : 'h-[calc(100vh-120px)]'} bg-[var(--bg)] text-[var(--t1)] font-sans relative overflow-hidden transition-colors duration-200`}>
+    <div className={`flex flex-col lg:flex-row ${zenMode ? 'h-screen' : 'h-[calc(100vh-120px)]'} bg-[var(--bg)] text-[var(--t1)] font-sans relative overflow-hidden transition-colors duration-200 min-w-0 w-full`}>
       
       {/* 1. Left Sidebar: Topic Navigation & Key Articles */}
       <div 
         className={`${
-          sidebarOpen ? 'w-full lg:w-80' : 'w-0'
-        } border-r border-[var(--bd)] bg-[var(--sur)] flex flex-col shrink-0 overflow-hidden transition-all duration-300 relative z-10`}
+          sidebarOpen ? 'w-full sm:w-80 lg:w-80 max-w-full fixed lg:relative inset-y-0 left-0 z-30 shadow-xl lg:shadow-none' : 'w-0 hidden lg:block'
+        } border-r border-[var(--bd)] bg-[var(--sur)] flex flex-col shrink-0 overflow-hidden transition-all duration-200 relative`}
       >
         {/* Sidebar Header */}
         <div className="p-4 border-b border-[var(--bd)] flex justify-between items-center bg-[var(--ra)]">
@@ -1433,7 +1535,7 @@ An image or PDF containing the handwritten answer draft is attached to this requ
           </div>
           <button 
             onClick={() => setSidebarOpen(false)}
-            className="p-1 hover:bg-[var(--ra)] rounded-full text-[var(--t2)] lg:hidden"
+            className="p-1 hover:bg-[var(--ra)] rounded-full text-[var(--t2)] lg:hidden cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -1458,6 +1560,9 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                   onClick={() => {
                     setActiveTopicIdx(idx);
                     setActiveTab('read');
+                    if (window.innerWidth < 1024) {
+                      setSidebarOpen(false);
+                    }
                   }}
                   className={`w-full text-left p-3 rounded-xl flex items-start gap-2.5 transition-all duration-150 group border ${
                     isActive 
@@ -2990,6 +3095,29 @@ Return STRICTLY in this JSON format without any markdown code block wrappers or 
           {/* Tab Panel 6: MCQ Generator */}
           {activeTab === 'mcq' && currentTopic && (
             <div className="max-w-2xl mx-auto space-y-6 text-left font-sans animate-fade-in">
+              {/* Attempt status & Reset Attempt Bar */}
+              <div className="flex justify-between items-center bg-[var(--ra)] border border-[var(--bd)] p-3 rounded-2xl gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--t1)]">
+                  <span className="font-mono text-[10px] text-[var(--gd)] uppercase font-bold">Progress:</span>
+                  <span>{Object.keys(mcqAnswers).length} Attempted</span>
+                </div>
+                {Object.keys(mcqAnswers).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMcqAnswers({});
+                      if (chapter?.id && currentTopic?.id) {
+                        localStorage.removeItem(`cseguide_mcq_answers_${chapter.id}_${currentTopic.id}`);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-3xs uppercase tracking-wider"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>Reset Attempt</span>
+                  </button>
+                )}
+              </div>
+
               {/* MCQ Source Selector */}
               <div className="flex bg-[var(--ra)] border border-[var(--bd)] p-1 rounded-2xl gap-1">
                 <button
@@ -3108,7 +3236,13 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                                         key={oIdx}
                                         disabled={!!selected}
                                         onClick={() => {
-                                          setMcqAnswers(prev => ({ ...prev, [q.id]: optChar }));
+                                          setMcqAnswers(prev => {
+                                            const next = { ...prev, [q.id]: optChar };
+                                            if (chapter?.id && currentTopic?.id) {
+                                              localStorage.setItem(`cseguide_mcq_answers_${chapter.id}_${currentTopic.id}`, JSON.stringify(next));
+                                            }
+                                            return next;
+                                          });
                                           if (optChar !== q.answer) {
                                             handleIncorrectMcqLeitner(q, optChar);
                                           }
@@ -3131,18 +3265,18 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                                     
                                     {selected === q.answer ? (
                                       <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
-                                        <span className="text-[10px] text-emerald-600 font-mono flex items-center gap-1 font-bold">
+                                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono flex items-center gap-1 font-bold">
                                           ✓ Correct Answer Selected!
                                         </span>
                                         {addedMcqToLeitner.has(q.id) ? (
-                                          <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                          <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] px-2.5 py-1 rounded-xl flex items-center gap-1">
                                             ✓ Added to Leitner Cards
                                           </span>
                                         ) : (
                                           <button
                                             type="button"
                                             onClick={() => handleIncorrectMcqLeitner(q, selected, true)}
-                                            className="px-2.5 py-1 bg-brand-navy hover:bg-brand-navy/90 text-brand-gold hover:text-brand-gold/90 font-bold text-[10px] rounded-lg transition cursor-pointer border border-brand-gold/20 flex items-center gap-1 shadow-sm"
+                                            className="px-3 py-1.5 bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] font-bold text-[10px] rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-sm uppercase tracking-wider border border-transparent"
                                           >
                                             <span>+ Add concept to Leitner</span>
                                           </button>
@@ -3153,7 +3287,7 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                                         <span className="text-[10px] text-red-500 font-mono flex items-center gap-1 font-bold">
                                           ⚠️ Incorrect!
                                         </span>
-                                        <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                        <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] px-2.5 py-1 rounded-xl flex items-center gap-1">
                                           ✓ Added to Leitner Cards
                                         </span>
                                       </div>
@@ -3205,7 +3339,13 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                                   key={oIdx}
                                   disabled={!!selected}
                                   onClick={() => {
-                                    setMcqAnswers(prev => ({ ...prev, [q.id]: optChar }));
+                                    setMcqAnswers(prev => {
+                                      const next = { ...prev, [q.id]: optChar };
+                                      if (chapter?.id && currentTopic?.id) {
+                                        localStorage.setItem(`cseguide_mcq_answers_${chapter.id}_${currentTopic.id}`, JSON.stringify(next));
+                                      }
+                                      return next;
+                                    });
                                     if (optChar !== q.answer) {
                                       handleIncorrectMcqLeitner(q, optChar);
                                     }
@@ -3228,18 +3368,18 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                               
                               {selected === q.answer ? (
                                 <div className="mt-3 pt-2.5 border-t border-[var(--bd)] flex items-center justify-between">
-                                  <span className="text-[10px] text-emerald-600 font-mono flex items-center gap-1 font-bold">
+                                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono flex items-center gap-1 font-bold">
                                     ✓ Correct Answer Selected!
                                   </span>
                                   {addedMcqToLeitner.has(q.id) ? (
-                                    <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                    <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] px-2.5 py-1 rounded-xl flex items-center gap-1">
                                       ✓ Added to Leitner Cards
                                     </span>
                                   ) : (
                                     <button
                                       type="button"
                                       onClick={() => handleIncorrectMcqLeitner(q, selected, true)}
-                                      className="px-2.5 py-1 bg-brand-navy hover:bg-brand-navy/90 text-brand-gold hover:text-brand-gold/90 font-bold text-[10px] rounded-lg transition cursor-pointer border border-brand-gold/20 flex items-center gap-1 shadow-sm"
+                                      className="px-3 py-1.5 bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] font-bold text-[10px] rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-sm uppercase tracking-wider border border-transparent"
                                     >
                                       <span>+ Add concept to Leitner</span>
                                     </button>
@@ -3250,7 +3390,7 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                                   <span className="text-[10px] text-red-500 font-mono flex items-center gap-1 font-bold">
                                     ⚠️ Incorrect!
                                   </span>
-                                  <span className="text-[10px] text-brand-teal font-bold flex items-center gap-1">
+                                  <span className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] px-2.5 py-1 rounded-xl flex items-center gap-1">
                                     ✓ Added to Leitner Cards
                                   </span>
                                 </div>
@@ -3830,82 +3970,159 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
         {/* Floating Highlight & Interactive Annotation Menu */}
         {showHighlightPopup && (
           <div 
-            className="fixed z-50 bg-[var(--sur)] border border-[var(--gd)] p-3 rounded-2xl shadow-2xl flex flex-col gap-3 animate-fade-in w-80 text-left font-sans text-xs"
+            className={`fixed z-50 bg-[var(--sur)] border-2 border-[var(--gd)] p-3.5 rounded-2xl shadow-2xl flex flex-col gap-2.5 animate-fade-in text-left font-sans text-xs transition-all duration-200 ${
+              isPopupExpanded ? 'w-96 sm:w-[540px] max-h-[85vh]' : 'w-80 sm:w-96 max-h-[65vh]'
+            }`}
             style={{ 
-              top: `${popupPosition.y - 145}px`, 
-              left: `${popupPosition.x}px`,
+              top: `${Math.max(20, Math.min(window.innerHeight - 380, popupPosition.y - 145))}px`, 
+              left: `${Math.max(160, Math.min(window.innerWidth - 180, popupPosition.x))}px`,
               transform: 'translateX(-50%)'
             }}
           >
             {/* Header / Tabs */}
-            <div className="flex border-b border-[var(--bd)] pb-1.5 gap-1">
-              <button
-                onClick={() => setPopupTab('highlight')}
-                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
-                  popupTab === 'highlight' ? 'bg-[var(--gd)] text-[var(--bg)]' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
-                }`}
-              >
-                🖌️ Highlight
-              </button>
-              <button
-                onClick={() => setPopupTab('ai')}
-                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
-                  popupTab === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)]' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
-                }`}
-              >
-                ✨ Ask AI
-              </button>
-              <button
-                onClick={() => setPopupTab('note')}
-                className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
-                  popupTab === 'note' ? 'bg-[var(--gd)] text-[var(--bg)]' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
-                }`}
-              >
-                ✍️ Add Note
-              </button>
+            <div className="flex justify-between items-center border-b border-[var(--bd)] pb-2 gap-1">
+              <div className="flex gap-1 flex-1">
+                <button
+                  onClick={() => setPopupTab('highlight')}
+                  className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
+                    popupTab === 'highlight' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                  }`}
+                >
+                  🖌️ Mark / Underline
+                </button>
+                <button
+                  onClick={() => setPopupTab('ai')}
+                  className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
+                    popupTab === 'ai' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                  }`}
+                >
+                  ✨ Ask AI
+                </button>
+                <button
+                  onClick={() => setPopupTab('note')}
+                  className={`flex-1 py-1 rounded text-[10px] font-bold transition uppercase tracking-wider ${
+                    popupTab === 'note' ? 'bg-[var(--gd)] text-[var(--bg)] shadow-xs' : 'bg-transparent text-[var(--t2)] hover:bg-[var(--ra)]'
+                  }`}
+                >
+                  ✍️ Note
+                </button>
+              </div>
+              <div className="flex items-center gap-1 pl-1 border-l border-[var(--bd)]/50">
+                <button
+                  onClick={() => setIsPopupExpanded(!isPopupExpanded)}
+                  className="p-1 text-[var(--t3)] hover:text-[var(--t1)] hover:bg-[var(--ra)] rounded transition cursor-pointer"
+                  title={isPopupExpanded ? "Compress window size" : "Expand window size"}
+                >
+                  {isPopupExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={() => {
+                    setShowHighlightPopup(false);
+                    setActiveHighlightItem(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  className="p-1 text-[var(--t3)] hover:text-[var(--t1)] hover:bg-[var(--ra)] rounded transition cursor-pointer"
+                  title="Close menu"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
+            {/* Selected text snippet preview */}
+            {selectedText && (
+              <div className="text-[10px] text-[var(--t2)] truncate font-serif italic border-l-2 border-[var(--gd)] pl-2 py-0.5 bg-[var(--ra)]/50 rounded-r">
+                "{selectedText}"
+              </div>
+            )}
+
             {/* Tab Body */}
-            <div className="flex-1 py-0.5">
+            <div className="flex-1 overflow-y-auto space-y-2.5 max-h-[55vh] pr-0.5">
               {popupTab === 'highlight' && (
-                <div className="flex items-center justify-between gap-2 py-1">
-                  <span className="text-[10px] text-[var(--t2)] font-mono font-bold">SELECT COLOR FACTOR:</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleSaveHighlight('yellow')}
-                      className="w-6 h-6 rounded-full bg-yellow-200 border border-yellow-300 hover:scale-115 transition cursor-pointer"
-                      title="Yellow Highlight"
-                    />
-                    <button
-                      onClick={() => handleSaveHighlight('green')}
-                      className="w-6 h-6 rounded-full bg-emerald-300 border border-emerald-400 hover:scale-115 transition cursor-pointer"
-                      title="Green Highlight"
-                    />
-                    <button
-                      onClick={() => handleSaveHighlight('pink')}
-                      className="w-6 h-6 rounded-full bg-pink-300 border border-pink-400 hover:scale-115 transition cursor-pointer"
-                      title="Pink Highlight"
-                    />
+                <div className="space-y-3 py-1">
+                  {/* Highlight Color Section */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] text-[var(--t2)] font-mono font-bold block uppercase tracking-wider">Highlight Background:</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleSaveHighlight('yellow', 'highlight')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-yellow-200 border border-yellow-400 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-yellow-950 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Yellow Background Highlight"
+                      >
+                        🟡 Yellow
+                      </button>
+                      <button
+                        onClick={() => handleSaveHighlight('green', 'highlight')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-emerald-300 border border-emerald-500 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-emerald-950 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Green Background Highlight"
+                      >
+                        🟢 Green
+                      </button>
+                      <button
+                        onClick={() => handleSaveHighlight('pink', 'highlight')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-pink-300 border border-pink-500 hover:scale-105 transition cursor-pointer text-[10px] font-bold text-pink-950 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Pink Background Highlight"
+                      >
+                        🩷 Pink
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Underline Style Section */}
+                  <div className="space-y-1.5 pt-1 border-t border-[var(--bd)]/40">
+                    <span className="text-[10px] text-[var(--t2)] font-mono font-bold block uppercase tracking-wider">Underline Text:</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleSaveHighlight('underline-gold', 'underline')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-[var(--gd)]/60 hover:bg-[var(--gd)]/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-[var(--gd)] underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Gold Underline"
+                      >
+                        ✍️ Gold
+                      </button>
+                      <button
+                        onClick={() => handleSaveHighlight('underline-emerald', 'underline')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-emerald-500/60 hover:bg-emerald-500/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-emerald-500 underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Emerald Underline"
+                      >
+                        ✍️ Emerald
+                      </button>
+                      <button
+                        onClick={() => handleSaveHighlight('underline-pink', 'underline')}
+                        className="flex-1 py-1 px-2 rounded-lg bg-[var(--ra)] border border-pink-500/60 hover:bg-pink-500/20 transition cursor-pointer text-[10px] font-bold text-[var(--t1)] underline decoration-2 decoration-pink-500 underline-offset-2 flex items-center justify-center gap-1 shadow-2xs"
+                        title="Pink Underline"
+                      >
+                        ✍️ Pink
+                      </button>
+                    </div>
+                  </div>
+
+                  {(activeHighlightItem || highlights.some(h => h.text.toLowerCase() === selectedText.toLowerCase())) && (
+                    <div className="pt-2 border-t border-[var(--bd)]/40 flex justify-end">
+                      <button
+                        onClick={handleUndoCurrentHighlight}
+                        className="w-full bg-red-500/10 text-red-600 hover:bg-red-500/20 border border-red-500/30 px-3 py-1.5 rounded-xl font-bold text-[10px] transition cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wider"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Undo / Remove Highlight</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
               {popupTab === 'ai' && (
                 <div className="space-y-2.5">
-                  <div className="text-[10px] text-[var(--t3)] truncate font-serif italic border-l-2 border-[var(--gd)] pl-1.5 py-0.5">
-                    "{selectedText}"
-                  </div>
                   <div className="flex gap-1.5 flex-wrap">
                     <button
                       onClick={async () => {
                         setAiPopupLoading(true);
                         setAiPopupResult('');
-                        const prompt = `Deconstruct and simplify this constitutional text in simple, highly intuitive terms with a concrete, memorable analogy for a UPSC aspirant: "${selectedText}"`;
+                        const prompt = `Deconstruct and simplify this text for a UPSC aspirant: "${selectedText}"\n\nSTRICT RULE: Provide exactly 1 concise paragraph (3-4 sentences max) with a direct analogy. Do NOT write multiple paragraphs or huge lists. Do NOT hallucinate facts.`;
                         const res = await callGemini(prompt);
                         setAiPopupResult(res);
                         setAiPopupLoading(false);
                       }}
-                      className="bg-[var(--ra)] hover:bg-[var(--bd)] text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)]"
+                      className="bg-[var(--ra)] hover:bg-[var(--bd)] text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)] text-[var(--t1)] flex items-center gap-1"
                     >
                       💡 Simplify Text
                     </button>
@@ -3913,12 +4130,12 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                       onClick={async () => {
                         setAiPopupLoading(true);
                         setAiPopupResult('');
-                        const prompt = `What are the core high-yield exam takeaways, key analysis points, or syllabus relevance for a UPSC CSE student regarding this text: "${selectedText}"`;
+                        const prompt = `What are the core high-yield exam takeaways for a UPSC student regarding this text: "${selectedText}"\n\nSTRICT RULE: Provide exactly 1 concise paragraph (3-4 sentences max) highlighting core syllabus takeaways. Do NOT write long essays. Do NOT hallucinate facts.`;
                         const res = await callGemini(prompt);
                         setAiPopupResult(res);
                         setAiPopupLoading(false);
                       }}
-                      className="bg-[var(--ra)] hover:bg-[var(--bd)] text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)]"
+                      className="bg-[var(--ra)] hover:bg-[var(--bd)] text-[10px] px-2 py-1 rounded-lg font-bold cursor-pointer transition border border-[var(--bd)] text-[var(--t1)] flex items-center gap-1"
                     >
                       📝 UPSC Takeaways
                     </button>
@@ -3933,7 +4150,17 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                         if (e.key === 'Enter' && aiPopupQuery.trim() && !aiPopupLoading) {
                           setAiPopupLoading(true);
                           setAiPopupResult('');
-                          const prompt = `You are a helpful UPSC Polity expert. Answer the student's question regarding this context:\n"${selectedText}"\n\nQuestion: ${aiPopupQuery}`;
+                          const isShort = /short|one sentence|1 sentence|brief|quick|one line|1 line/i.test(aiPopupQuery);
+                          const isInDepth = /in depth|in-depth|detailed|elaborate|comprehensive|deep dive|explain thoroughly|full analysis|long answer/i.test(aiPopupQuery);
+                          
+                          let lengthInstruction = "DEFAULT LENGTH RULE: Provide a direct, concise answer in exactly 1 paragraph (3-4 sentences max). Do NOT write multi-paragraph essays.";
+                          if (isShort) {
+                            lengthInstruction = "SHORT LENGTH RULE: Answer in 1 or 2 concise, direct sentences ONLY.";
+                          } else if (isInDepth) {
+                            lengthInstruction = "IN-DEPTH MODE: The user explicitly asked for an in-depth explanation. Use your full analytical depth with structured headings, citing Constitutional Articles and Judicial Precedents.";
+                          }
+
+                          const prompt = `You are a helpful UPSC Polity expert. Answer the student's question regarding this context:\n"${selectedText}"\n\n${lengthInstruction}\n\nANTI-HALLUCINATION: Do NOT speculate or invent facts. If uncertain, state limits clearly.\n\nQuestion: ${aiPopupQuery}`;
                           const res = await callGemini(prompt);
                           setAiPopupResult(res);
                           setAiPopupLoading(false);
@@ -3946,7 +4173,17 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                         if (!aiPopupQuery.trim() || aiPopupLoading) return;
                         setAiPopupLoading(true);
                         setAiPopupResult('');
-                        const prompt = `You are a helpful UPSC Polity expert. Answer the student's question regarding this context:\n"${selectedText}"\n\nQuestion: ${aiPopupQuery}`;
+                        const isShort = /short|one sentence|1 sentence|brief|quick|one line|1 line/i.test(aiPopupQuery);
+                        const isInDepth = /in depth|in-depth|detailed|elaborate|comprehensive|deep dive|explain thoroughly|full analysis|long answer/i.test(aiPopupQuery);
+                        
+                        let lengthInstruction = "DEFAULT LENGTH RULE: Provide a direct, concise answer in exactly 1 paragraph (3-4 sentences max). Do NOT write multi-paragraph essays.";
+                        if (isShort) {
+                          lengthInstruction = "SHORT LENGTH RULE: Answer in 1 or 2 concise, direct sentences ONLY.";
+                        } else if (isInDepth) {
+                          lengthInstruction = "IN-DEPTH MODE: The user explicitly asked for an in-depth explanation. Use your full analytical depth with structured headings, citing Constitutional Articles and Judicial Precedents.";
+                        }
+
+                        const prompt = `You are a helpful UPSC Polity expert. Answer the student's question regarding this context:\n"${selectedText}"\n\n${lengthInstruction}\n\nANTI-HALLUCINATION: Do NOT speculate or invent facts. If uncertain, state limits clearly.\n\nQuestion: ${aiPopupQuery}`;
                         const res = await callGemini(prompt);
                         setAiPopupResult(res);
                         setAiPopupLoading(false);
@@ -3963,8 +4200,48 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                     </div>
                   )}
                   {aiPopupResult && (
-                    <div className="bg-[var(--ra)] p-2.5 rounded-xl border border-[var(--bd)]/40 text-[11px] text-[var(--t1)] max-h-32 overflow-y-auto leading-relaxed whitespace-pre-line font-sans select-text shadow-inner">
-                      {aiPopupResult}
+                    <div className="space-y-2">
+                      <div className="bg-[var(--ra)] p-3 rounded-xl border border-[var(--bd)]/50 text-[11px] text-[var(--t1)] resize-y overflow-auto min-h-[120px] max-h-[320px] leading-relaxed font-sans select-text shadow-inner space-y-2">
+                        {renderFormattedMarkdown(aiPopupResult)}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          onClick={() => {
+                            const aiNoteContent = `[AI Analysis]\n${aiPopupResult}`;
+                            if (activeHighlightItem) {
+                              const updated = highlights.map(h => {
+                                if (
+                                  (h.pIdx === activeHighlightItem.pIdx && h.start === activeHighlightItem.start && h.end === activeHighlightItem.end) ||
+                                  (h.text === activeHighlightItem.text)
+                                ) {
+                                  const existingNote = h.note ? `${h.note}\n\n` : '';
+                                  return { ...h, note: `${existingNote}${aiNoteContent}`.trim() };
+                                }
+                                return h;
+                              });
+                              setHighlights(updated);
+                              localStorage.setItem(`cseguide_highlights_${chapter.id}_${currentTopic.id}`, JSON.stringify(updated));
+                            } else {
+                              handleSaveCustomNote(aiNoteContent, customNoteColor || 'yellow');
+                            }
+                            setNoteSaveSuccess(true);
+                            setTimeout(() => setNoteSaveSuccess(false), 2500);
+                          }}
+                          className="flex-1 bg-[var(--gd)] text-[var(--bg)] px-3 py-1.5 rounded-xl font-bold text-[10px] uppercase tracking-wider hover:opacity-90 transition cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          <span>{noteSaveSuccess ? '✓ Saved to Notes!' : 'Add AI Answer to Notes'}</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            setCustomNoteText(prev => prev ? `${prev}\n\n[AI Answer]: ${aiPopupResult}` : `[AI Answer]: ${aiPopupResult}`);
+                            setPopupTab('note');
+                          }}
+                          className="text-[10px] text-[var(--gd)] hover:underline font-bold px-1 py-1 cursor-pointer shrink-0"
+                        >
+                          Edit Note →
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -4005,19 +4282,6 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Cancel Bottom Link */}
-            <div className="flex justify-end border-t border-[var(--bd)]/30 pt-1.5 mt-0.5">
-              <button
-                onClick={() => {
-                  setShowHighlightPopup(false);
-                  window.getSelection()?.removeAllRanges();
-                }}
-                className="text-[10px] px-2 py-1 rounded hover:bg-[var(--ra)] text-[var(--t2)] hover:text-white font-sans font-bold cursor-pointer"
-              >
-                Close Menu
-              </button>
             </div>
           </div>
         )}
