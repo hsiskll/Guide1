@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { BookOpen, Key, Award, Clock, ArrowRight, ShieldCheck, Check } from 'lucide-react';
+import { Key, Award, ArrowRight, ShieldCheck, Check, Sparkles, BookOpen } from 'lucide-react';
 import { StudyGoal } from '../types';
 import { setStoredGeminiKey, testGeminiConnection } from '../utils/gemini';
+import AwareWolfLogo from './AwareWolfLogo';
 
 interface OnboardingProps {
   onComplete: (goal: StudyGoal, apiKey: string) => void;
@@ -40,42 +41,52 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
 
   const stepsContent = [
     // Step 0: Welcome
-    <div key="welcome" className="space-y-6 text-center">
-      <div className="mx-auto w-24 h-24 rounded-full bg-[#0C1E36] border-2 border-[#C59B27] flex items-center justify-center shadow-lg">
-        <BookOpen className="w-12 h-12 text-[#C59B27]" />
+    <div key="welcome" className="space-y-5 text-center">
+      <div className="flex justify-center">
+        <AwareWolfLogo size="xl" showLabel />
       </div>
-      <h1 className="text-3xl font-bold tracking-tight text-[#0C1E36]">
-        CSE<span className="text-[#C59B27]">Guide</span>
-      </h1>
-      <p className="text-[#4B5E75] text-lg font-serif italic max-w-md mx-auto">
-        "Siddhim Sansthanam Ch"—The path of scholarship, discipline, and systematic preparation.
-      </p>
-      <div className="max-w-md mx-auto bg-[#0C1E36] p-5 rounded-lg border border-[#C59B27] text-white text-left space-y-3 shadow-md">
-        <p className="text-sm leading-relaxed text-gray-200">
-          Welcome to your personal <strong>UPSC Civil Services Examination</strong> companion. CSEGuide is a fully offline-first, browser-secure reader engineered to convert standard syllabus readings into active scholarship using direct Gemini AI integration and Leitner spaced-repetition memory cycles.
+      <div className="space-y-1">
+        <h1 className="text-2xl font-serif font-bold tracking-tight text-[var(--t1)]">
+          CSE<span className="text-[var(--gd)]">Guide</span> & AwareWolf AI
+        </h1>
+        <p className="text-[11px] text-[var(--gd)] font-mono uppercase tracking-wider font-extrabold">
+          UPSC Civil Services Examination Academy
         </p>
-        <div className="flex items-center gap-2 text-[#14B8A6] text-xs font-semibold">
-          <ShieldCheck className="w-4 h-4 text-[#14B8A6]" />
-          <span>No Server Backend — Your studies and keys remain 100% private.</span>
+      </div>
+      <p className="text-[var(--t2)] text-xs font-serif italic max-w-md mx-auto leading-relaxed">
+        "Siddhim Sansthanam Ch" — The path of scholarship, discipline, and systematic preparation.
+      </p>
+      <div className="max-w-md mx-auto bg-[var(--ra)]/60 p-4 rounded-2xl border border-[var(--bd)] text-[var(--t1)] text-left space-y-2.5 shadow-xs">
+        <p className="text-xs leading-relaxed text-[var(--t2)] font-serif">
+          Welcome to your personal <strong>UPSC Civil Services Examination</strong> companion. CSEGuide is a browser-secure study workspace engineered with <strong>AwareWolf AI</strong> for active recall, Leitner memory cycles, and instant syllabus analysis.
+        </p>
+        <div className="flex items-center gap-2 text-[var(--gd)] text-xs font-semibold">
+          <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--gd)]" />
+          <span>No Server Backend — Your studies and API keys remain 100% private in browser storage.</span>
         </div>
       </div>
     </div>,
 
     // Step 1: Syllabus & Goals
-    <div key="goals" className="space-y-5 text-left">
-      <div className="flex items-center gap-3 border-b border-[#0C1E36] pb-3">
-        <Award className="w-8 h-8 text-[#C59B27]" />
-        <h2 className="text-xl font-bold text-[#0C1E36]">Configure Your Aspirations</h2>
+    <div key="goals" className="space-y-4 text-left">
+      <div className="flex items-center gap-3 border-b border-[var(--bd)]/60 pb-3">
+        <div className="p-2 rounded-xl bg-[var(--ra)] text-[var(--gd)] border border-[var(--bd)]">
+          <Award className="w-6 h-6 text-[var(--gd)]" />
+        </div>
+        <div>
+          <h2 className="text-lg font-serif font-bold text-[var(--t1)]">Configure Your Aspirations</h2>
+          <p className="text-[10px] text-[var(--t3)] font-mono uppercase tracking-wider font-bold">Personalized UPSC Study Parameters</p>
+        </div>
       </div>
-      <p className="text-sm text-[#4B5E75] font-serif">
-        Setting clear micro-targets establishes the daily rigor required to master the three stages of the Civil Services exam (Prelims, Mains, and Interview).
+      <p className="text-xs text-[var(--t2)] font-serif leading-relaxed">
+        Setting clear micro-targets establishes the daily rigor required to master the Prelims, Mains, and Interview stages.
       </p>
       
-      <div className="space-y-4 pt-2">
+      <div className="space-y-3.5 pt-1">
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0C1E36] mb-1">Target UPSC Attempt Year</label>
+          <label className="block text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--t2)] mb-1">Target UPSC Attempt Year</label>
           <select 
-            className="w-full bg-white border border-[#0C1E36] rounded-md p-2.5 text-sm text-[#0C1E36] focus:outline-none focus:ring-2 focus:ring-[#C59B27]"
+            className="w-full bg-[var(--bg)] border border-[var(--bd)] rounded-xl p-2.5 text-xs text-[var(--t1)] focus:outline-none focus:ring-2 focus:ring-[var(--gd)] font-sans"
             value={targetYear}
             onChange={(e) => setTargetYear(e.target.value)}
           >
@@ -86,10 +97,10 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0C1E36] mb-1">Your Name</label>
+          <label className="block text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--t2)] mb-1">Your Name / Aspirant Handle</label>
           <input 
             type="text"
-            className="w-full bg-white border border-[#0C1E36] rounded-md p-2.5 text-sm text-[#0C1E36] focus:outline-none focus:ring-2 focus:ring-[#C59B27]"
+            className="w-full bg-[var(--bg)] border border-[var(--bd)] rounded-xl p-2.5 text-xs text-[var(--t1)] focus:outline-none focus:ring-2 focus:ring-[var(--gd)] font-sans"
             placeholder="e.g. Ray, Alex, Sam"
             value={userName}
             onChange={(e) => setUserName(e.target.value)}
@@ -97,48 +108,56 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0C1E36] mb-1">Daily Study Reading Target</label>
+          <label className="block text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--t2)] mb-1">Daily Study Target</label>
           <div className="flex items-center gap-3">
             <input 
               type="range"
               min="15"
               max="240"
               step="15"
-              className="flex-1 accent-[#C59B27]"
+              className="flex-1 accent-[var(--gd)]"
               value={dailyMinutes}
               onChange={(e) => setDailyMinutes(Number(e.target.value))}
             />
-            <span className="bg-[#0C1E36] text-[#C59B27] text-xs font-mono font-bold px-3 py-1.5 rounded-md border border-[#C59B27] min-w-[80px] text-center">
+            <span className="bg-[var(--gd)] text-[var(--bg)] text-xs font-mono font-bold px-3 py-1.5 rounded-xl border border-[var(--gd)] min-w-[80px] text-center shadow-xs">
               {dailyMinutes} Min
             </span>
           </div>
-          <span className="text-[11px] text-gray-500 italic block mt-1">Recommended: 60-120 minutes of high-focus smart reading per day.</span>
+          <span className="text-[10px] text-[var(--t3)] italic block mt-1 font-serif">Recommended: 60-120 minutes of high-focus active reading per day.</span>
         </div>
       </div>
     </div>,
 
     // Step 2: Gemini Setup
-    <div key="api" className="space-y-4 text-left">
-      <div className="flex items-center gap-3 border-b border-[#0C1E36] pb-3">
-        <Key className="w-8 h-8 text-[#C59B27]" />
-        <h2 className="text-xl font-bold text-[#0C1E36]">Activate Gemini AI Copilot</h2>
+    <div key="api" className="space-y-3.5 text-left">
+      <div className="flex items-center gap-3 border-b border-[var(--bd)]/60 pb-3">
+        <div className="p-2 rounded-xl bg-[var(--ra)] text-[var(--gd)] border border-[var(--bd)]">
+          <Key className="w-6 h-6 text-[var(--gd)]" />
+        </div>
+        <div>
+          <h2 className="text-lg font-serif font-bold text-[var(--t1)]">Activate AwareWolf AI Copilot</h2>
+          <p className="text-[10px] text-[var(--gd)] font-mono uppercase tracking-wider font-bold">Google Gemini 3.5 Flash Integration</p>
+        </div>
       </div>
-      <p className="text-xs text-[#4B5E75] leading-relaxed font-serif">
-        CSEGuide utilizes Google's modern <strong>Gemini 3.5 Flash</strong> to generate simple explanations, UPSC Prelims-vs-Mains briefs, flashcards, and Socratic questions. 
+      <p className="text-xs text-[var(--t2)] leading-relaxed font-serif">
+        CSEGuide utilizes Google Gemini 3.5 Flash to generate instant UPSC briefs, Mains answer breakdowns, Leitner flashcards, and Socratic mentoring. 
       </p>
 
-      <div className="bg-amber-50 border border-[#C59B27] p-3.5 rounded text-xs text-amber-900 space-y-1 font-sans">
-        <p className="font-bold">🔐 Privacy and Key Security Guarantee:</p>
-        <p>This is a <strong>static browser application</strong>. Your API key is saved solely in your browser's private local storage. It is sent directly to Google Gemini's API endpoints from your computer—never routed through any intermediate backend server. You can revoke it anytime in Settings.</p>
+      <div className="bg-[var(--ra)] border border-[var(--gd)]/40 p-3 rounded-2xl text-xs text-[var(--t2)] space-y-1 font-sans">
+        <p className="font-bold text-[var(--gd)] flex items-center gap-1">
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--gd)]" />
+          <span>Privacy & API Key Protection:</span>
+        </p>
+        <p className="text-[11px] leading-relaxed text-[var(--t2)]">Your API key is stored exclusively inside your browser's local storage and sent directly to Google Gemini APIs. You can modify or revoke it anytime in Settings.</p>
       </div>
 
-      <div className="space-y-3 pt-2">
+      <div className="space-y-2.5 pt-1">
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-[#0C1E36] mb-1">Gemini API Key</label>
+          <label className="block text-[10px] font-bold uppercase tracking-wider font-mono text-[var(--t2)] mb-1">Gemini API Key</label>
           <div className="flex gap-2">
             <input 
               type="password"
-              className="flex-1 bg-white border border-[#0C1E36] rounded-md p-2.5 text-sm text-[#0C1E36] focus:outline-none focus:ring-2 focus:ring-[#C59B27] font-mono"
+              className="flex-1 bg-[var(--bg)] border border-[var(--bd)] rounded-xl p-2.5 text-xs text-[var(--t1)] focus:outline-none focus:ring-2 focus:ring-[var(--gd)] font-mono"
               placeholder="AIzaSy..."
               value={apiKey}
               onChange={(e) => {
@@ -149,7 +168,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
             <button
               onClick={handleTestKey}
               disabled={!apiKey || testing}
-              className="bg-[#4B5E75] hover:bg-[#0C1E36] text-[#14B8A6] border border-[#14B8A6] text-xs font-mono px-3 py-1 rounded-md transition duration-200 disabled:opacity-50"
+              className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] text-xs font-mono font-bold px-3 py-1.5 rounded-xl transition duration-200 disabled:opacity-50 cursor-pointer flex items-center gap-1"
             >
               {testing ? 'Verifying...' : 'Test Key'}
             </button>
@@ -157,74 +176,74 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         </div>
 
         {testResult === 'success' && (
-          <div className="p-2.5 bg-green-50 border border-green-400 text-green-800 text-xs rounded-md flex items-center gap-2">
+          <div className="p-2.5 bg-green-500/10 border border-green-500/40 text-green-700 dark:text-green-300 text-xs rounded-xl flex items-center gap-2 font-sans">
             <Check className="w-4 h-4 text-green-600 shrink-0" />
-            <span>Connection verified successfully! Your study copilot is operational.</span>
+            <span>Connection verified successfully! AwareWolf AI Copilot is operational.</span>
           </div>
         )}
 
         {testResult === 'failed' && (
-          <div className="p-2.5 bg-red-50 border border-red-400 text-red-800 text-xs rounded-md">
-            <span>Authentication failed. Please verify the key has correct permissions and retry, or proceed without a key first.</span>
+          <div className="p-2.5 bg-red-500/10 border border-red-500/40 text-red-700 dark:text-red-300 text-xs rounded-xl font-sans">
+            <span>Authentication failed. Please verify the API key and retry, or proceed to workspace first.</span>
           </div>
         )}
 
-        <div className="text-center pt-2">
+        <div className="text-center pt-1">
           <button
             onClick={() => {
               setApiKey('');
               setStep(3);
             }}
-            className="text-xs text-[#4B5E75] hover:text-[#C59B27] underline font-semibold"
+            className="text-xs text-[var(--t3)] hover:text-[var(--gd)] underline font-semibold transition"
           >
-            I will provide my key later. Proceed with demo reader.
+            Provide key later. Proceed with standard reader.
           </button>
         </div>
       </div>
     </div>,
 
     // Step 3: All Set!
-    <div key="finish" className="space-y-6 text-center">
-      <div className="mx-auto w-20 h-20 rounded-full bg-[#C59B27] text-[#0C1E36] flex items-center justify-center shadow-md animate-bounce">
+    <div key="finish" className="space-y-5 text-center">
+      <div className="mx-auto w-20 h-20 rounded-full bg-[var(--gd)] text-[var(--bg)] flex items-center justify-center shadow-lg animate-bounce">
         <Check className="w-10 h-10" />
       </div>
-      <h2 className="text-2xl font-bold text-[#0C1E36]">Scholarship Activated</h2>
-      <p className="text-[#4B5E75] font-serif max-w-sm mx-auto text-sm leading-relaxed">
-        Your goals are set, your secure workspace is initialized, and your study materials are staged. Let the systematic preparation begin.
+      <div className="space-y-1">
+        <h2 className="text-2xl font-serif font-bold text-[var(--t1)]">Scholarship Activated</h2>
+        <p className="text-xs text-[var(--gd)] font-mono uppercase tracking-wider font-extrabold">Ready for Civil Services Preparation</p>
+      </div>
+      <p className="text-[var(--t2)] font-serif max-w-sm mx-auto text-xs leading-relaxed">
+        Your goals are set, your secure workspace is initialized, and AwareWolf AI is primed. Let the systematic preparation begin.
       </p>
-      <div className="max-w-xs mx-auto border-t border-[#C59B27]/50 my-4"></div>
-      <div className="text-xs text-[#4B5E75] italic bg-[#FDFBF7] border border-[#0C1E36]/10 p-3 rounded-lg font-mono">
+      <div className="max-w-xs mx-auto border-t border-[var(--bd)]/50 my-2"></div>
+      <div className="text-xs text-[var(--t2)] italic bg-[var(--ra)]/60 border border-[var(--bd)] p-3 rounded-xl font-serif">
         "Uncompromising clarity for the Civil Services."
       </div>
     </div>
   ];
 
   return (
-    <div id="onboarding_container" className="fixed inset-0 z-50 bg-[#0C1E36] flex items-center justify-center p-4">
-      {/* Decorative architectural layout */}
-      <div className="absolute inset-0 bg-[radial-gradient(#C59B27_1px,transparent_1px)] [background-size:24px_24px] opacity-10"></div>
-      
+    <div id="onboarding_container" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 font-sans">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-[#FDFBF7] border-2 border-[#C59B27] shadow-2xl rounded-xl w-full max-w-lg p-6 md:p-8 relative overflow-hidden flex flex-col justify-between min-h-[460px] z-10"
+        className="bg-[var(--sur)] border-2 border-[var(--gd)]/70 shadow-2xl rounded-3xl w-full max-w-xl p-6 md:p-8 relative overflow-hidden flex flex-col justify-between min-h-[480px] z-10 text-[var(--t1)]"
       >
-        {/* Subtle classical gold borders */}
-        <div className="absolute top-2 left-2 right-2 bottom-2 border border-[#C59B27]/30 pointer-events-none rounded-lg"></div>
+        {/* Subtle decorative gold inner stroke */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 bottom-2.5 border border-[var(--gd)]/20 pointer-events-none rounded-2xl"></div>
         
         {/* Content body */}
-        <div className="py-4 flex-1 flex flex-col justify-center">
+        <div className="py-2 flex-1 flex flex-col justify-center">
           {stepsContent[step]}
         </div>
 
         {/* Footer controls */}
-        <div className="mt-8 flex items-center justify-between border-t border-[#0C1E36]/10 pt-4 z-20">
+        <div className="mt-6 flex items-center justify-between border-t border-[var(--bd)]/60 pt-4 z-20">
           <div className="flex gap-1.5">
             {stepsContent.map((_, i) => (
               <div 
                 key={i} 
                 className={`h-1.5 rounded-full transition-all duration-300 ${
-                  i === step ? 'w-6 bg-[#C59B27]' : 'w-2 bg-[#0C1E36]/20'
+                  i === step ? 'w-6 bg-[var(--gd)]' : 'w-2 bg-[var(--bd)]'
                 }`}
               />
             ))}
@@ -234,7 +253,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
             {step > 0 && step < stepsContent.length - 1 && (
               <button
                 onClick={() => setStep(step - 1)}
-                className="px-4 py-2 text-xs font-bold tracking-wider uppercase text-[#0C1E36] hover:text-[#C59B27] transition duration-200"
+                className="px-4 py-2 text-xs font-bold tracking-wider uppercase text-[var(--t2)] hover:text-[var(--t1)] transition duration-200 cursor-pointer"
               >
                 Back
               </button>
@@ -248,17 +267,17 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   }
                   setStep(step + 1);
                 }}
-                className="bg-[#0C1E36] hover:bg-[#4B5E75] text-[#C59B27] border border-[#C59B27] px-5 py-2 rounded-md text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition duration-200 shadow-md"
+                className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-5 py-2 rounded-xl text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition duration-200 shadow-md cursor-pointer"
               >
-                Continue
+                <span>Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
               <button
                 onClick={handleFinish}
-                className="bg-[#0C1E36] hover:bg-[#4B5E75] text-[#C59B27] border border-[#C59B27] px-6 py-2 rounded-md text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition duration-200 shadow-lg"
+                className="bg-[var(--gd)] hover:opacity-90 text-[var(--bg)] px-6 py-2 rounded-xl text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 transition duration-200 shadow-lg cursor-pointer"
               >
-                Enter Academy
+                <span>Enter Academy</span>
                 <Check className="w-3.5 h-3.5" />
               </button>
             )}

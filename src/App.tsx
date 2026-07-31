@@ -27,6 +27,7 @@ import WeeklyTestTab from './components/WeeklyTestTab';
 import FloatingAskAI from './components/FloatingAskAI';
 import NewspaperMapperTab from './components/NewspaperMapperTab';
 import UPSCLogo from './components/UPSCLogo';
+import AwareWolfLogo from './components/AwareWolfLogo';
 import PyqPracticeTab from './components/PyqPracticeTab';
 import { loadStateFromDB, saveStateToDB, clearAllStoredData } from './utils/db';
 
@@ -953,17 +954,24 @@ export default function App() {
 
   if (isAppLoading) {
     return (
-      <div className="min-h-screen bg-[#F4EFEB] flex flex-col items-center justify-center p-6 text-center select-none font-sans">
-        <div className="space-y-4 max-w-sm p-8 bg-[#EDE6DC] rounded-2xl border border-[#CBC0B0] shadow-md">
+      <div 
+        className="min-h-screen bg-[var(--bg)] text-[var(--t1)] flex flex-col items-center justify-center p-6 text-center select-none font-sans relative overflow-hidden transition-colors duration-200"
+        style={getFinalVars() as React.CSSProperties}
+      >
+        <div className="space-y-5 max-w-md w-full p-8 bg-[var(--sur)] rounded-3xl border-2 border-[var(--gd)]/60 shadow-2xl relative z-10 animate-fade-in">
           <div className="flex justify-center">
-            <UPSCLogo size="xl" className="animate-pulse" />
+            <AwareWolfLogo size="xl" showLabel className="animate-pulse" />
           </div>
-          <h2 className="text-base font-serif font-bold text-[#1C1917]">Preparing UPSC Study Console</h2>
-          <p className="text-[11px] text-[#706556] font-serif leading-relaxed">
-            Synchronizing custom notes, memory cards, and UPSC syllabus...
+          <div className="space-y-1">
+            <h2 className="text-xl font-serif font-bold text-[var(--t1)] tracking-wide">Preparing UPSC Study Console</h2>
+            <p className="text-[10px] text-[var(--gd)] font-mono uppercase tracking-widest font-extrabold">AwareWolf AI & CSEGuide Workspace</p>
+          </div>
+          <p className="text-xs text-[var(--t2)] font-serif leading-relaxed italic max-w-xs mx-auto">
+            "Siddhim Sansthanam Ch" — Synchronizing custom notes, memory schedules, and UPSC syllabus...
           </p>
-          <div className="flex justify-center pt-2">
-            <RefreshCw className="w-4 h-4 text-[#9A7B56] animate-spin" />
+          <div className="flex items-center justify-center gap-2 pt-2 text-[var(--gd)] font-mono text-xs font-bold">
+            <RefreshCw className="w-4 h-4 animate-spin text-[var(--gd)]" />
+            <span>Loading Academy State...</span>
           </div>
         </div>
       </div>
