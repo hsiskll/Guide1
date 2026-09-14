@@ -3,12 +3,13 @@ import {
   Folder as FolderIcon, Plus, BookOpen, Trash2, Import, 
   AlertCircle, FileText, X, FolderPlus, UploadCloud, Upload,
   Landmark, Coins, Hourglass, Globe, Leaf, Cpu, Globe2, Users, Heart, PenTool, Shield, Flame, Newspaper, BarChart3, HelpCircle, Edit2, Check, ArrowRight,
-  RefreshCw, Copy, ChevronLeft, FolderOpen, ArrowUp, ArrowDown
+  RefreshCw, Copy, ChevronLeft, FolderOpen, ArrowUp, ArrowDown, Image as ImageIcon
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import { Folder, Chapter, Topic, SubjectType, TopicProgress, Flashcard } from '../types';
 import { segmentTextbookMarkdown } from '../utils/textbookSegmenter';
+import FigureManagerTab from './FigureManagerTab';
 
 interface PendingImport {
   id: string;
@@ -145,6 +146,7 @@ export default function ChapterLibraryTab({
   ]);
 
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importModalTab, setImportModalTab] = useState<'json' | 'figures'>('json');
   const [pendingImports, setPendingImports] = useState<PendingImport[]>([]);
   const [pastedJson, setPastedJson] = useState('');
   const [importError, setImportError] = useState('');
@@ -784,8 +786,31 @@ export default function ChapterLibraryTab({
         }
 
         const cleanTopics: Topic[] = importedTopics.map((s: any, tIdx: number) => {
-          const bodyText = s.full_text || s.raw_text || s.body || "";
+          let bodyText = String(s.full_text || s.raw_text || s.body || "");
           const topicTitle = s.title || `Topic ${tIdx + 1}`;
+
+          const rawFigs = Array.isArray(s.figures) ? s.figures : (Array.isArray(s.images) ? s.images : (s.figure ? [s.figure] : (s.image ? [s.image] : [])));
+          rawFigs.forEach((f: any) => {
+            let figId = '';
+            let figCap = '';
+            if (typeof f === 'string') {
+              if (f.includes('![')) {
+                if (!bodyText.includes(f)) {
+                  bodyText += `\n\n${f}`;
+                }
+                return;
+              } else {
+                figId = f;
+                figCap = f;
+              }
+            } else if (f && typeof f === 'object') {
+              figId = f.url || f.src || f.id || f.image_url || '';
+              figCap = f.caption || f.title || figId;
+            }
+            if (figId && !bodyText.includes(figId)) {
+              bodyText += `\n\n![fig:${figId}|${figCap}]`;
+            }
+          });
           
           return {
             id: s.id || `t-imp-${tIdx}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -1467,12 +1492,12 @@ export default function ChapterLibraryTab({
       {/* IMPORT MODAL */}
       {showImportModal && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-40 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-[var(--sur)] border border-[var(--bd)] rounded-3xl shadow-xl w-full max-w-xl my-8 overflow-hidden relative text-left">
-            <div className="bg-[var(--ra)] text-[var(--t1)] px-4 py-3 border-b border-[var(--bd)] flex justify-between items-center">
+          <div className="bg-[var(--sur)] border border-[var(--bd)] rounded-3xl shadow-xl w-full max-w-3xl my-8 overflow-hidden relative text-left">
+            <div className="bg-[var(--ra)] text-[var(--t1)] px-5 py-3.5 border-b border-[var(--bd)] flex justify-between items-center">
               <div>
-                <span className="text-[9px] uppercase tracking-widest font-bold text-[var(--gd)] font-mono">Backup Loader</span>
+                <span className="text-[9px] uppercase tracking-widest font-bold text-[var(--gd)] font-mono">Study Material Loader</span>
                 <h3 className="font-serif font-bold text-sm text-[var(--t1)]">
-                  {importStage === 'input' ? 'Import Syllabus Chapter via JSON' : 'Confirm Cabinet Allocation'}
+                  {importModalTab === 'figures' ? 'Manage Figure & Diagram Assets' : (importStage === 'input' ? 'Import Syllabus Chapter via JSON' : 'Confirm Cabinet Allocation')}
                 </h3>
               </div>
               <button 
@@ -1481,13 +1506,47 @@ export default function ChapterLibraryTab({
                   setImportStage('input');
                   setPendingImports([]);
                 }} 
-                className="text-[var(--t3)] hover:text-[var(--t1)]"
+                className="text-[var(--t3)] hover:text-[var(--t1)] p-1 rounded-lg hover:bg-[var(--sur)] transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {importStage === 'input' ? (
+            {/* Sub-tabs inside JSON Import Modal */}
+            {importStage === 'input' && (
+              <div className="px-5 pt-3 border-b border-[var(--bd)] flex gap-2 bg-[var(--ra)]/40">
+                <button
+                  type="button"
+                  onClick={() => setImportModalTab('json')}
+                  className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-t-xl transition-all cursor-pointer flex items-center gap-2 border-b-2 ${
+                    importModalTab === 'json'
+                      ? 'border-[var(--gd)] text-[var(--gd)] bg-[var(--sur)]'
+                      : 'border-transparent text-[var(--t3)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4" />
+                  1. Chapter JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportModalTab('figures')}
+                  className={`px-4 py-2 text-xs font-bold uppercase tracking-wider rounded-t-xl transition-all cursor-pointer flex items-center gap-2 border-b-2 ${
+                    importModalTab === 'figures'
+                      ? 'border-[var(--gd)] text-[var(--gd)] bg-[var(--sur)]'
+                      : 'border-transparent text-[var(--t3)] hover:text-[var(--t1)]'
+                  }`}
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  2. Figure & Diagram Assets (Upload/Manage)
+                </button>
+              </div>
+            )}
+
+            {importModalTab === 'figures' && importStage === 'input' ? (
+              <div className="p-5 max-h-[75vh] overflow-y-auto">
+                <FigureManagerTab />
+              </div>
+            ) : importStage === 'input' ? (
               <div className="p-5 space-y-4">
                 {/* Drag and Drop Zone */}
                 <div

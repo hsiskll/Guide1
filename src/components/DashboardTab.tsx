@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { motion } from 'motion/react';
 import { 
   Search, BookOpen, Clock, Calendar, Flame, AlertCircle, 
   Bookmark, ChevronRight, GraduationCap, ArrowRight, CheckCircle2,
@@ -859,14 +860,29 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                     <div key={goal.id} className="flex items-center justify-between py-1 border-b border-[var(--bd)]/30 group last:border-0">
                       <button
                         onClick={() => handleTogglePersonalGoal(goal.id)}
-                        className="flex items-center gap-2 flex-1 text-left cursor-pointer"
+                        className="flex items-center gap-2 flex-1 text-left cursor-pointer group"
                       >
-                        <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
-                          goal.completed ? 'bg-[var(--gd)] border-[var(--gd)] text-[var(--bg)]' : 'border-[var(--bd)]'
-                        }`}>
-                          {goal.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                        </div>
-                        <span className={`text-[11px] leading-tight ${goal.completed ? 'line-through text-[var(--t3)]' : 'text-[var(--t2)]'}`}>
+                        <motion.div 
+                          key={`goal_check_${goal.id}_${goal.completed}`}
+                          animate={goal.completed ? { scale: [0.85, 1.25, 0.95, 1] } : { scale: 1 }}
+                          transition={{ duration: 0.35, ease: "easeOut" }}
+                          className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                            goal.completed 
+                              ? 'bg-[var(--gd)] border-[var(--gd)] text-[var(--bg)] shadow-2xs animate-checkbox-pop' 
+                              : 'border-[var(--bd)] group-hover:border-[var(--gd)]'
+                          }`}
+                        >
+                          {goal.completed && (
+                            <motion.div
+                              initial={{ scale: 0, opacity: 0, rotate: -25 }}
+                              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                              transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                            >
+                              <Check className="w-2.5 h-2.5 stroke-[3]" />
+                            </motion.div>
+                          )}
+                        </motion.div>
+                        <span className={`text-[11px] leading-tight transition-all duration-200 ${goal.completed ? 'line-through text-[var(--t3)] opacity-70' : 'text-[var(--t2)]'}`}>
                           {goal.text}
                         </span>
                       </button>
@@ -958,18 +974,31 @@ export default function DashboardTab({ state, onNavigateToChapter, onNavigateToL
                           onClick={() => handleToggleTask(selectedDateStr, task.id)}
                           disabled={selectedDateStr < todayStr}
                           className={`flex items-start gap-3 flex-1 text-left ${
-                            selectedDateStr < todayStr ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                            selectedDateStr < todayStr ? 'cursor-not-allowed opacity-75' : 'cursor-pointer group'
                           }`}
                         >
-                          <div className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center transition shrink-0 ${
-                            task.completed 
-                              ? 'bg-[var(--gd)] border-[var(--gd)] text-[var(--bg)]' 
-                              : 'border-[var(--bd)] hover:border-[var(--gd)]'
-                          }`}>
-                            {task.completed && <Check className="w-3 h-3 stroke-[3]" />}
-                          </div>
-                          <span className={`text-xs leading-tight transition ${
-                            task.completed ? 'line-through text-[var(--t3)]' : 'text-[var(--t1)]'
+                          <motion.div 
+                            key={`check_${task.id}_${task.completed}`}
+                            animate={task.completed ? { scale: [0.85, 1.25, 0.95, 1] } : { scale: 1 }}
+                            transition={{ duration: 0.35, ease: "easeOut" }}
+                            className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                              task.completed 
+                                ? 'bg-[var(--gd)] border-[var(--gd)] text-[var(--bg)] shadow-2xs animate-checkbox-pop' 
+                                : 'border-[var(--bd)] group-hover:border-[var(--gd)]'
+                            }`}
+                          >
+                            {task.completed && (
+                              <motion.div
+                                initial={{ scale: 0, opacity: 0, rotate: -25 }}
+                                animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                                transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                              >
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              </motion.div>
+                            )}
+                          </motion.div>
+                          <span className={`text-xs leading-tight transition-all duration-200 ${
+                            task.completed ? 'line-through text-[var(--t3)] opacity-70' : 'text-[var(--t1)]'
                           }`}>
                             {task.text}
                           </span>

@@ -111,12 +111,22 @@ export interface SeeAlsoReference {
   label: string;
 }
 
+export interface FigureItem {
+  id?: string;
+  caption?: string;
+  url?: string;
+  src?: string;
+  title?: string;
+}
+
 export interface Topic {
   id: string;
   title: string;
   order: number;
   full_text?: string;
   raw_text?: string;
+  figures?: (FigureItem | string)[];
+  images?: (FigureItem | string)[];
   key_concepts?: KeyConcept[];
   flashcards?: TopicFlashcard[];
   pyq_ids?: string[];

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { 
   FileJson, CheckCircle2, AlertCircle, HelpCircle, ArrowRight,
-  BookOpen, Layers, GraduationCap, Sparkles, Database, Plus, Check, Upload, FileText
+  BookOpen, Layers, GraduationCap, Sparkles, Database, Plus, Check, Upload, FileText, Image as ImageIcon
 } from 'lucide-react';
 import { UPSCState, Chapter, Topic, MCQItem, PYQQuestion, Flashcard } from '../types';
 import { PYQ_QUESTIONS } from '../data/pyqQuestions';
 import { segmentTextbookMarkdown } from '../utils/textbookSegmenter';
+import FigureManagerTab from './FigureManagerTab';
 
 interface ImportCenterTabProps {
   state: UPSCState;
@@ -13,7 +14,7 @@ interface ImportCenterTabProps {
 }
 
 export default function ImportCenterTab({ state, onUpdateState }: ImportCenterTabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'chapter' | 'mcq_leitner' | 'pyq' | 'textbook'>('chapter');
+  const [activeSubTab, setActiveSubTab] = useState<'chapter' | 'mcq_leitner' | 'pyq' | 'textbook' | 'figures'>('chapter');
   
   // Status states
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -118,9 +119,32 @@ export default function ImportCenterTab({ state, onUpdateState }: ImportCenterTa
             const chNumber = parsed.metadata?.chapter_number || (tempState.chapters.length + 1);
 
             const cleanTopics: Topic[] = importedTopics.map((s: any, idx: number) => {
-              const bodyText = s.full_text || s.raw_text || s.body || "";
+              let bodyText = String(s.full_text || s.raw_text || s.body || "");
               const topicTitle = s.title || `Topic ${idx + 1}`;
               const topicId = s.id || `t-imp-${idx}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+
+              const rawFigs = Array.isArray(s.figures) ? s.figures : (Array.isArray(s.images) ? s.images : (s.figure ? [s.figure] : (s.image ? [s.image] : [])));
+              rawFigs.forEach((f: any) => {
+                let figId = '';
+                let figCap = '';
+                if (typeof f === 'string') {
+                  if (f.includes('![')) {
+                    if (!bodyText.includes(f)) {
+                      bodyText += `\n\n${f}`;
+                    }
+                    return;
+                  } else {
+                    figId = f;
+                    figCap = f;
+                  }
+                } else if (f && typeof f === 'object') {
+                  figId = f.url || f.src || f.id || f.image_url || '';
+                  figCap = f.caption || f.title || figId;
+                }
+                if (figId && !bodyText.includes(figId)) {
+                  bodyText += `\n\n![fig:${figId}|${figCap}]`;
+                }
+              });
 
               const pyqIdsList = Array.isArray(s.pyq_ids) ? [...s.pyq_ids] : [];
               const pyqObjectsList = Array.isArray(s.pyqs) ? [...s.pyqs] : [];
@@ -873,7 +897,7 @@ export default function ImportCenterTab({ state, onUpdateState }: ImportCenterTa
                 }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{sub.label.split(' ')[1]}</span>
+              <span>{sub.label.split(' ').slice(1).join(' ')}</span>
             </button>
           );
         })}

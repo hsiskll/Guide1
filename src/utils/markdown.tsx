@@ -1,6 +1,174 @@
 import React from 'react';
 import { Info } from 'lucide-react';
 
+const KNOWN_FIGURES: string[] = [
+  '1.3.1-1.3.4 Levels of Organisation.png',
+  '1.3.1-1.3.4.png',
+  '1.3.1.png',
+  'demo_fig.png',
+  'ecological_organisation.png',
+  'eco_org.png',
+  'fig1.png',
+  'fig_1.png',
+  'fig_1_3_1.png',
+];
+
+let liveFigureList: string[] = [...KNOWN_FIGURES];
+let isFetchingFigures = false;
+
+export function updateFigureList(files: string[]) {
+  if (Array.isArray(files) && files.length > 0) {
+    liveFigureList = Array.from(new Set([...files, ...KNOWN_FIGURES]));
+  }
+}
+
+export async function fetchLiveFigures() {
+  if (isFetchingFigures) return;
+  isFetchingFigures = true;
+  try {
+    const res = await fetch('/api/figures');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.figures)) {
+        const fileNames = data.figures.map((f: any) => typeof f === 'string' ? f : f.filename);
+        updateFigureList(fileNames);
+      }
+    }
+  } catch (err) {
+    // Ignore fetch error
+  } finally {
+    isFetchingFigures = false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  fetchLiveFigures();
+}
+
+export function resolveImgSrc(idOrPath: string): string {
+  if (!idOrPath) return '';
+  const trimmed = idOrPath.trim();
+  
+  if (/^(https?:|data:|\/\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  
+  let clean = trimmed.replace(/^\/+/, '');
+  if (clean.startsWith('public/')) clean = clean.replace(/^public\//, '');
+  if (clean.startsWith('assets/figures/')) clean = clean.replace(/^assets\/figures\//, '');
+  if (clean.startsWith('figures/')) clean = clean.replace(/^figures\//, '');
+  if (clean.startsWith('assets/')) clean = clean.replace(/^assets\//, '');
+
+  const available = liveFigureList;
+  const lowerClean = clean.toLowerCase();
+
+  // 1. Direct match with exact name
+  const exactMatch = available.find(f => f === clean);
+  if (exactMatch) return encodeURI(`/assets/figures/${exactMatch}`);
+
+  // 2. Case-insensitive match
+  const caseMatch = available.find(f => f.toLowerCase() === lowerClean);
+  if (caseMatch) return encodeURI(`/assets/figures/${caseMatch}`);
+
+  // 3. Strip leading figure prefixes like "Figure ", "Fig. ", "Fig ", "Image ", "fig:", "fig_", "fig-"
+  const strippedPrefix = clean
+    .replace(/^(Figure|Fig|Image|Img|Diagram|Illustration)\.?\s*:?\s*/i, '')
+    .replace(/^fig[:_\-]/i, '')
+    .trim();
+  const lowerStripped = strippedPrefix.toLowerCase();
+
+  // Try direct or case match on stripped prefix
+  const strippedMatch = available.find(f => {
+    const fLower = f.toLowerCase();
+    const fBase = fLower.replace(/\.(png|jpg|jpeg|webp|svg|gif)$/i, '');
+    return fLower === lowerStripped || fBase === lowerStripped;
+  });
+  if (strippedMatch) return encodeURI(`/assets/figures/${strippedMatch}`);
+
+  // 4. Try with common extensions appended if clean or stripped doesn't have an extension
+  const extensions = ['.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif'];
+  for (const ext of extensions) {
+    const withExt = available.find(f => 
+      f.toLowerCase() === `${lowerClean}${ext}` || 
+      f.toLowerCase() === `${lowerStripped}${ext}`
+    );
+    if (withExt) return encodeURI(`/assets/figures/${withExt}`);
+  }
+
+  // 5. Strip existing extension if present, then search for matching base name
+  const baseName = clean.replace(/\.(png|jpg|jpeg|webp|svg|gif)$/i, '');
+  const lowerBase = baseName.toLowerCase();
+  for (const ext of extensions) {
+    const withExt = available.find(f => f.toLowerCase() === `${lowerBase}${ext}`);
+    if (withExt) return encodeURI(`/assets/figures/${withExt}`);
+  }
+
+  // 6. Try replacing spaces with underscores or dashes and vice versa
+  const normalizedVariants = [
+    clean.replace(/[\s\-_]+/g, ' '),
+    clean.replace(/[\s\-_]+/g, '_'),
+    clean.replace(/[\s\-_]+/g, '-'),
+    strippedPrefix.replace(/[\s\-_]+/g, ' '),
+    strippedPrefix.replace(/[\s\-_]+/g, '_'),
+    strippedPrefix.replace(/[\s\-_]+/g, '-'),
+    baseName.replace(/[\s\-_]+/g, ' '),
+    baseName.replace(/[\s\-_]+/g, '_'),
+    baseName.replace(/[\s\-_]+/g, '-'),
+  ];
+
+  for (const v of normalizedVariants) {
+    const vLower = v.toLowerCase();
+    const match = available.find(f => {
+      const fLower = f.toLowerCase();
+      const fBase = fLower.replace(/\.(png|jpg|jpeg|webp|svg|gif)$/i, '');
+      return fLower === vLower || fBase === vLower;
+    });
+    if (match) return encodeURI(`/assets/figures/${match}`);
+  }
+
+  // 7. Substring / fuzzy match
+  const fuzzyMatch = available.find(f => {
+    const fLower = f.toLowerCase();
+    const fBase = fLower.replace(/\.(png|jpg|jpeg|webp|svg|gif)$/i, '');
+    return fLower.includes(lowerBase) || 
+           (lowerBase && fBase.includes(lowerBase)) || 
+           (lowerBase && lowerBase.includes(fBase)) ||
+           (lowerStripped && fBase.includes(lowerStripped)) ||
+           (lowerStripped && lowerStripped.includes(fBase));
+  });
+  if (fuzzyMatch) return encodeURI(`/assets/figures/${fuzzyMatch}`);
+
+  // 7. Fallback construct if not found in registry yet
+  const hasExt = /\.(png|jpg|jpeg|webp|svg|gif)$/i.test(clean);
+  const path = hasExt ? `/assets/figures/${clean}` : `/assets/figures/${clean}.png`;
+  return encodeURI(path);
+}
+
+export const handleImgError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
+  const target = e.currentTarget;
+  const currentCount = parseInt(target.getAttribute('data-error-count') || '0', 10);
+  
+  if (currentCount >= 2) return;
+  target.setAttribute('data-error-count', String(currentCount + 1));
+  
+  try {
+    const url = new URL(target.src, window.location.origin);
+    let pathname = decodeURIComponent(url.pathname);
+    
+    if (currentCount === 0) {
+      fetchLiveFigures();
+      if (pathname.endsWith('.png')) {
+        pathname = pathname.replace(/\.png$/i, '.jpg');
+      } else if (!/\.(png|jpg|jpeg|webp|gif|svg)$/i.test(pathname)) {
+        pathname = `${pathname}.png`;
+      }
+      target.src = encodeURI(pathname);
+    }
+  } catch (err) {
+    // Standard image error handling
+  }
+};
+
 export function openExternalUrl(url: string) {
   if (typeof window !== 'undefined') {
     const cap = (window as any).Capacitor;
@@ -37,7 +205,21 @@ export function renderFormattedMarkdown(
 ): React.ReactNode {
   if (!text) return null;
 
-  const lines = text.split('\n');
+  // Pre-process image syntax (HTML <img> tags, ![fig:ID|caption], ![caption](url)) to ensure they sit on their own lines
+  const processedText = text
+    .replace(/<img\s+[^>]*src=["']([^"']+)["'][^>]*\/?>/gi, (m, src) => {
+      const altMatch = m.match(/alt=["']([^"']+)["']/i);
+      const cap = altMatch ? altMatch[1] : '';
+      return `\n![fig:${src.trim()}${cap ? `|${cap.trim()}` : ''}]\n`;
+    })
+    .replace(/!\[fig:\s*([^\|\]]+)(?:\s*\|\s*(.*?))?\]/g, (m, id, cap) => {
+      return cap ? `\n![fig:${id.trim()}|${cap.trim()}]\n` : `\n![fig:${id.trim()}|${id.trim()}]\n`;
+    })
+    .replace(/!\[([^\]]*)\]\((.*?)\)/g, (m, cap, src) => {
+      return `\n![fig:${src.trim()}|${cap.trim()}]\n`;
+    });
+
+  const lines = processedText.split('\n');
   const elements: React.ReactNode[] = [];
   
   let inList = false;
@@ -243,6 +425,30 @@ export function renderFormattedMarkdown(
     const line = lines[i].trim();
     if (!line) {
       flushAll();
+      continue;
+    }
+
+    // Inline figure pattern: ![fig:ID|caption] BEFORE any other markdown processing
+    const figMatch = line.match(/^!\[fig:\s*([^\|\]]+)(?:\s*\|\s*(.*?))?\]$/);
+    if (figMatch) {
+      flushAll();
+      const rawId = figMatch[1].trim();
+      const figCaption = figMatch[2] ? figMatch[2].trim() : rawId;
+      const imgSrc = resolveImgSrc(rawId);
+      elements.push(
+        <figure key={`fig-${i}`} className="reader-figure my-6 text-center mx-auto max-w-full">
+          <img 
+            src={imgSrc} 
+            alt={figCaption} 
+            loading="lazy" 
+            onError={handleImgError}
+            className="mx-auto max-w-full h-auto rounded-xl border border-[var(--bd)] shadow-sm block object-contain"
+          />
+          <figcaption className="mt-2.5 text-xs text-[var(--t3)] font-sans italic text-center">
+            {figCaption}
+          </figcaption>
+        </figure>
+      );
       continue;
     }
 

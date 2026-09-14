@@ -11,7 +11,7 @@ import { Chapter, Topic, PYQQuestion, TopicProgress, MCQItem, ThemeKey, UPSCStat
 import { DEFAULT_PYQS } from '../data/defaultSyllabus';
 import { PYQ_QUESTIONS } from '../data/pyqQuestions';
 import { callGemini, generateMCQDrill, getStoredGeminiModel } from '../utils/gemini';
-import { renderFormattedMarkdown } from '../utils/markdown';
+import { renderFormattedMarkdown, resolveImgSrc, handleImgError, fetchLiveFigures } from '../utils/markdown';
 import AIGeneratedSection from './AIGeneratedSection';
 import * as pdfjsLib from 'pdfjs-dist';
 
@@ -354,6 +354,54 @@ export default function ChapterReaderTab({
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNoteText, setEditingNoteText] = useState('');
   const [targetFlashParagraph, setTargetFlashParagraph] = useState<number | null>(null);
+
+  // Dedicated Upload Figure Asset modal in Reader
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadFigName, setUploadFigName] = useState('');
+  const [uploadingFig, setUploadingFig] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [forceRerender, setForceRerender] = useState(0);
+
+  const handleReaderUpload = async () => {
+    if (!uploadFile) return;
+    setUploadingFig(true);
+    setUploadStatus(null);
+    try {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const base64Content = reader.result as string;
+        const ext = uploadFile.name.substring(uploadFile.name.lastIndexOf('.'));
+        const fileTitle = uploadFigName.trim() ? `${uploadFigName.trim()}${ext}` : uploadFile.name;
+
+        const res = await fetch('/api/figures', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: fileTitle,
+            content: base64Content
+          })
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          setUploadStatus({ type: 'success', text: `Saved figure as public/assets/figures/${data.filename}!` });
+          setUploadFile(null);
+          setUploadFigName('');
+          await fetchLiveFigures();
+          setForceRerender(prev => prev + 1);
+        } else {
+          const err = await res.json().catch(() => ({}));
+          setUploadStatus({ type: 'error', text: err.error || 'Failed to upload figure.' });
+        }
+        setUploadingFig(false);
+      };
+      reader.readAsDataURL(uploadFile);
+    } catch (err: any) {
+      setUploadStatus({ type: 'error', text: err.message || 'Upload error' });
+      setUploadingFig(false);
+    }
+  };
 
   // Layout states
   const [activeTopicIdx, setActiveTopicIdx] = useState<number>(0);
@@ -1733,6 +1781,15 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                   <span className="hidden sm:inline">Highlights</span>
                 </button>
 
+                <button
+                  onClick={() => setShowUploadModal(true)}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-200 border bg-[var(--ra)] border-[var(--bd)] text-[var(--gd)] hover:text-[var(--gd2)] hover:bg-[var(--ra)]/80"
+                  title="Upload study image figure directly to public/assets/figures/"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Upload Figure</span>
+                </button>
+
                 {highlights.length > 0 && showHighlights && (
                   <div className="flex items-center gap-0.5">
                     <button
@@ -1956,10 +2013,170 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                 )}
 
                 {/* Main section body */}
-                {currentTopic.full_text ? (
-                  currentTopic.full_text.split('\n\n').map((para, pIdx) => {
+                {(() => {
+                  const rawContent = (() => {
+                    let textParts: string[] = [];
+                    if (currentTopic.full_text) textParts.push(currentTopic.full_text);
+                    else if ((currentTopic as any).content) textParts.push((currentTopic as any).content);
+                    else if ((currentTopic as any).text) textParts.push((currentTopic as any).text);
+                    else if ((currentTopic as any).body) textParts.push((currentTopic as any).body);
+
+                    const subs = (currentTopic as any).subtopics || (currentTopic as any).sub_topics || (currentTopic as any).sections || [];
+                    if (Array.isArray(subs)) {
+                      subs.forEach((s: any) => {
+                        if (typeof s === 'string') textParts.push(s);
+                        else if (s && typeof s === 'object') {
+                          if (s.title) textParts.push(`### ${s.title}`);
+                          const sText = s.full_text || s.content || s.text || s.body || '';
+                          if (sText) textParts.push(sText);
+                        }
+                      });
+                    }
+                    return textParts.join('\n\n');
+                  })();
+
+                  // Pre-process and normalize image syntaxes (HTML img, markdown ![alt](url), [fig:ID], [Figure X: Y])
+                  const topicRawText = rawContent
+                    .replace(/<img\s+[^>]*src=["']([^"']+)["'][^>]*\/?>/gi, (m, src) => {
+                      const altMatch = m.match(/alt=["']([^"']+)["']/i);
+                      const cap = altMatch ? altMatch[1] : '';
+                      return `\n![fig:${src.trim()}${cap ? `|${cap.trim()}` : ''}]\n`;
+                    })
+                    .replace(/!\[([^\]]*)\]\((.*?)\)/g, (m, alt, src) => {
+                      const cleanSrc = src.trim();
+                      const cleanAlt = alt.trim() || cleanSrc;
+                      return `\n![fig:${cleanSrc}|${cleanAlt}]\n`;
+                    })
+                    .replace(/\[fig:\s*([^\|\]]+)(?:\s*\|\s*(.*?))?\]/gi, (m, id, cap) => {
+                      const cleanId = id.trim();
+                      const cleanCap = cap ? cap.trim() : cleanId;
+                      return `\n![fig:${cleanId}|${cleanCap}]\n`;
+                    })
+                    .replace(/\[(?:Figure|Fig|Image|Img)\.?\s*([\w\.\-]+)(?:\s*:\s*([^\]]+))?\]/gi, (m, id, cap) => {
+                      const cleanId = id.trim();
+                      const cleanCap = cap ? cap.trim() : cleanId;
+                      return `\n![fig:${cleanId}|${cleanCap}]\n`;
+                    });
+
+                  if (!topicRawText && !((currentTopic as any).figures || (currentTopic as any).images)) {
+                    return (
+                      <p className="italic text-[var(--t3)]" style={{ fontSize: `${fontSize}px` }}>No text available for this topic.</p>
+                    );
+                  }
+
+                  const figRegex = /!\[fig:\s*([^\|\]]+)(?:\s*\|\s*(.*?))?\]/g;
+                  const rawBlocks: Array<{ type: 'figure'; id: string; caption: string } | { type: 'text'; text: string }> = [];
+                  
+                  let lastIndex = 0;
+                  let match: RegExpExecArray | null;
+
+                  while ((match = figRegex.exec(topicRawText)) !== null) {
+                    const textBefore = topicRawText.substring(lastIndex, match.index).trim();
+                    if (textBefore) {
+                      rawBlocks.push({ type: 'text', text: textBefore });
+                    }
+                    const rawId = match[1] ? match[1].trim() : '';
+                    const figCaption = match[2] ? match[2].trim() : rawId;
+
+                    if (rawId) {
+                      rawBlocks.push({
+                        type: 'figure',
+                        id: rawId,
+                        caption: figCaption
+                      });
+                    }
+                    lastIndex = figRegex.lastIndex;
+                  }
+
+                  const textAfter = topicRawText.substring(lastIndex).trim();
+                  if (textAfter) {
+                    rawBlocks.push({ type: 'text', text: textAfter });
+                  }
+
+                  const extraFigs: any[] = [];
+                  const gatherFigs = (obj: any) => {
+                    if (!obj) return;
+                    if (Array.isArray(obj.figures)) extraFigs.push(...obj.figures);
+                    if (Array.isArray(obj.images)) extraFigs.push(...obj.images);
+                    if (obj.figure) extraFigs.push(obj.figure);
+                    if (obj.image) extraFigs.push(obj.image);
+                  };
+                  gatherFigs(currentTopic);
+
+                  const subs = (currentTopic as any).subtopics || (currentTopic as any).sub_topics || (currentTopic as any).sections || [];
+                  if (Array.isArray(subs)) {
+                    subs.forEach((s: any) => {
+                      if (s && typeof s === 'object') gatherFigs(s);
+                    });
+                  }
+
+                  extraFigs.forEach((f: any) => {
+                    let rawId = '';
+                    let figCaption = '';
+                    if (typeof f === 'string') {
+                      rawId = f;
+                      figCaption = f;
+                    } else if (f && typeof f === 'object') {
+                      rawId = f.url || f.src || f.id || f.image_url || f.filename || f.file || '';
+                      figCaption = f.caption || f.title || f.alt || rawId;
+                    }
+                    if (rawId && !rawBlocks.some(b => b.type === 'figure' && (b.id === rawId || b.id.includes(rawId)))) {
+                      rawBlocks.push({
+                        type: 'figure',
+                        id: rawId,
+                        caption: figCaption
+                      });
+                    }
+                  });
+
+                  const blocks: Array<{ type: 'figure'; id: string; caption: string } | { type: 'para'; text: string }> = [];
+                  rawBlocks.forEach(b => {
+                    if (b.type === 'figure') {
+                      blocks.push(b);
+                    } else {
+                      b.text.split('\n\n').forEach(p => {
+                        const trimmed = p.trim();
+                        if (trimmed) {
+                          blocks.push({ type: 'para', text: trimmed });
+                        }
+                      });
+                    }
+                  });
+
+                  return blocks.map((block, pIdx) => {
+                    if (block.type === 'figure') {
+                      const imgSrc = resolveImgSrc(block.id);
+
+                      const isFlashed = targetFlashParagraph === pIdx;
+                      const flashClasses = isFlashed 
+                        ? 'ring-2 ring-[var(--gd)] ring-offset-4 ring-offset-[var(--bg)] bg-[var(--ra)] p-3.5 rounded-2xl animate-pulse shadow-lg scale-[1.01]' 
+                        : '';
+
+                      return (
+                        <figure 
+                          key={pIdx} 
+                          id={`p-idx-${pIdx}`}
+                          data-paragraph-index={pIdx}
+                          className={`reader-figure my-6 text-center mx-auto max-w-full transition-all duration-500 ${flashClasses}`}
+                        >
+                          <img 
+                            src={imgSrc} 
+                            alt={block.caption} 
+                            loading="lazy" 
+                            onError={handleImgError}
+                            className="mx-auto max-w-full h-auto rounded-xl border border-[var(--bd)] shadow-sm block object-contain"
+                          />
+                          <figcaption className="mt-2.5 text-xs text-[var(--t3)] font-sans italic text-center">
+                            {block.caption}
+                          </figcaption>
+                        </figure>
+                      );
+                    }
+
+                    const trimmedPara = block.text;
+
                     // Check if it is a markdown table
-                    const lines = para.trim().split('\n');
+                    const lines = trimmedPara.split('\n');
                     const hasSeparator = lines.some(line => {
                       const trimmed = line.trim();
                       return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.includes('-') && !/[a-zA-Z0-9]/.test(trimmed);
@@ -2031,9 +2248,8 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                     }
 
                     // Otherwise, render as a standard paragraph or heading
-                    const trimmedPara = para.trim();
                     let headingLevel = 0;
-                    let headingText = para;
+                    let headingText = block.text;
 
                     if (trimmedPara.startsWith('# ')) {
                       headingLevel = 1;
@@ -2112,7 +2328,7 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                     }
 
                     let isListItem = false;
-                    let listItemContent = para;
+                    let listItemContent = block.text;
                     if (trimmedPara.startsWith('• ')) {
                       isListItem = true;
                       listItemContent = trimmedPara.substring(2).trim();
@@ -2151,13 +2367,11 @@ An image or PDF containing the handwritten answer draft is attached to this requ
                         className={`mb-4 text-justify leading-relaxed text-[var(--t1)] transition-all duration-500 ${flashClasses}`} 
                         style={{ fontSize: `${fontSize}px` }}
                       >
-                        {renderParagraphWithHighlights(para, pIdx)}
+                        {renderParagraphWithHighlights(block.text, pIdx)}
                       </p>
                     );
-                  })
-                ) : (
-                  <p className="italic text-[var(--t3)]" style={{ fontSize: `${fontSize}px` }}>No text available for this topic.</p>
-                )}
+                  });
+                })()}
               </div>
 
               {/* Comparisons Matrix */}
@@ -4380,6 +4594,92 @@ Conform strictly to this JSON representation (output ONLY raw valid JSON, no mar
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Dedicated Upload Figure Modal */}
+        {showUploadModal && (
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-[var(--bg2)] border border-[var(--bd)] rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200">
+              <div className="flex items-center justify-between pb-3 border-b border-[var(--bd)]">
+                <div className="flex items-center gap-2">
+                  <Upload className="w-5 h-5 text-[var(--gd)]" />
+                  <h3 className="font-serif font-bold text-lg text-[var(--t1)]">Upload Study Figure Asset</h3>
+                </div>
+                <button 
+                  onClick={() => { setShowUploadModal(false); setUploadStatus(null); }}
+                  className="p-1 hover:bg-[var(--ra)] rounded-lg text-[var(--t3)] hover:text-[var(--t1)]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-xs text-[var(--t2)] leading-relaxed">
+                Upload textbook diagrams or figure screenshots directly into <code className="px-1.5 py-0.5 rounded bg-[var(--ra)] font-mono text-xs text-[var(--gd)]">public/assets/figures/</code>.
+              </p>
+
+              {uploadStatus && (
+                <div className={`p-3 rounded-xl text-xs font-medium ${uploadStatus.type === 'success' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}`}>
+                  {uploadStatus.text}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--t2)] mb-1">Select Image File (PNG, JPG, WEBP)</label>
+                  <input 
+                    type="file" 
+                    accept="image/*"
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files[0]) {
+                        const f = e.target.files[0];
+                        setUploadFile(f);
+                        if (!uploadFigName) {
+                          const clean = f.name.substring(0, f.name.lastIndexOf('.')) || f.name;
+                          setUploadFigName(clean.replace(/[^a-zA-Z0-9_\.\- ]/g, '_'));
+                        }
+                      }
+                    }}
+                    className="w-full text-xs text-[var(--t2)] file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[var(--gd)] file:text-[var(--bg)] hover:file:opacity-90 cursor-pointer bg-[var(--ra)] border border-[var(--bd)] p-1 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--t2)] mb-1">Figure ID / Filename (e.g. biome_distribution)</label>
+                  <input 
+                    type="text"
+                    value={uploadFigName}
+                    onChange={(e) => setUploadFigName(e.target.value)}
+                    placeholder="e.g. biome_distribution or 1.3.1"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--ra)] border border-[var(--bd)] text-xs text-[var(--t1)] focus:outline-none focus:border-[var(--gd)] font-mono"
+                  />
+                </div>
+
+                {uploadFigName && (
+                  <div className="p-3 rounded-xl bg-[var(--ra)] border border-[var(--bd)] text-xs font-mono text-[var(--gd)] space-y-1">
+                    <span className="text-[var(--t3)] block text-[10px] uppercase font-bold tracking-wider">Markdown Embed Tag:</span>
+                    <code className="font-bold select-all block text-sm">{`![fig:${uploadFigName.trim()}|Caption]`}`</code>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--bd)]">
+                <button
+                  onClick={() => { setShowUploadModal(false); setUploadStatus(null); }}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--t2)] hover:text-[var(--t1)] hover:bg-[var(--ra)] transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleReaderUpload}
+                  disabled={!uploadFile || uploadingFig}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--gd)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5 transition shadow-sm cursor-pointer"
+                >
+                  {uploadingFig ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  <span>{uploadingFig ? 'Saving...' : 'Save to /assets/figures/'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

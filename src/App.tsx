@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
 import { 
   BookOpen, LayoutDashboard, Bookmark, Compass, Settings, 
   Menu, X, GraduationCap, Flame, Clock, Award, ShieldCheck, CheckCircle, Palette,
@@ -26,6 +27,7 @@ import ProgressTrackerTab from './components/ProgressTrackerTab';
 import WeeklyTestTab from './components/WeeklyTestTab';
 import FloatingAskAI from './components/FloatingAskAI';
 import NewspaperMapperTab from './components/NewspaperMapperTab';
+import FigureManagerTab from './components/FigureManagerTab';
 import UPSCLogo from './components/UPSCLogo';
 import AwareWolfLogo from './components/AwareWolfLogo';
 import PyqPracticeTab from './components/PyqPracticeTab';
@@ -138,7 +140,7 @@ export default function App() {
     stateRef.current = state;
   }, [state]);
   const [isAppLoading, setIsAppLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'library' | 'progress' | 'reader' | 'leitner' | 'import' | 'settings' | 'weekly-test' | 'newspaper-mapper' | 'pyq-practice'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'library' | 'progress' | 'reader' | 'leitner' | 'import' | 'settings' | 'weekly-test' | 'newspaper-mapper' | 'pyq-practice' | 'figure-manager'>('dashboard');
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
   const [initialSectionId, setInitialSectionId] = useState<string | undefined>(undefined);
   const [initialReaderTab, setInitialReaderTab] = useState<string | undefined>(undefined);
@@ -537,6 +539,33 @@ export default function App() {
       const next = typeof updated === 'function' ? updated(prev) : updated;
       saveStateToDB(next);
       return next;
+    });
+  };
+
+  const handleToggleTodayTarget = (taskId: string) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    saveState(prev => {
+      const currentPlanner = { ...(prev.planner || {}) };
+      const existingDayPlanner = currentPlanner[todayStr];
+      if (!existingDayPlanner) return prev;
+      
+      const dayPlanner = {
+        ...existingDayPlanner,
+        targets: existingDayPlanner.targets.map(task => {
+          if (task.id === taskId) {
+            return { ...task, completed: !task.completed };
+          }
+          return task;
+        })
+      };
+      
+      return {
+        ...prev,
+        planner: {
+          ...currentPlanner,
+          [todayStr]: dayPlanner
+        }
+      };
     });
   };
 
@@ -1605,6 +1634,10 @@ export default function App() {
           <NewspaperMapperTab />
         )}
 
+        {activeTab === 'figure-manager' && (
+          <FigureManagerTab />
+        )}
+
       </main>
 
       {/* Today's Goals Pop-up Window */}
@@ -1631,23 +1664,37 @@ export default function App() {
               ) : (
                 <div className="space-y-2.5">
                   {state.planner[todayStr].targets.map((task: any) => (
-                    <div 
+                    <button 
                       key={task.id}
-                      className="flex items-start gap-3 p-3 bg-[var(--ra)]/40 border border-[var(--bd)] rounded-xl"
+                      onClick={() => handleToggleTodayTarget(task.id)}
+                      className="w-full flex items-start gap-3 p-3 bg-[var(--ra)]/40 hover:bg-[var(--ra)]/70 border border-[var(--bd)] rounded-xl transition cursor-pointer text-left group"
                     >
-                      <div className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                        task.completed 
-                          ? 'bg-emerald-500 border-emerald-500 text-white' 
-                          : 'border-[var(--t3)]'
-                      }`}>
-                        {task.completed && <Check className="w-3 h-3 stroke-[3]" />}
-                      </div>
-                      <span className={`text-xs leading-snug font-medium ${
-                        task.completed ? 'line-through text-[var(--t3)]' : 'text-[var(--t3)]'
+                      <motion.div 
+                        key={`check_popup_${task.id}_${task.completed}`}
+                        animate={task.completed ? { scale: [0.85, 1.25, 0.95, 1] } : { scale: 1 }}
+                        transition={{ duration: 0.35, ease: "easeOut" }}
+                        className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          task.completed 
+                            ? 'bg-emerald-500 border-emerald-500 text-white shadow-2xs animate-checkbox-pop' 
+                            : 'border-[var(--t3)] group-hover:border-[var(--gd)]'
+                        }`}
+                      >
+                        {task.completed && (
+                          <motion.div
+                            initial={{ scale: 0, opacity: 0, rotate: -25 }}
+                            animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                            transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                          >
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </motion.div>
+                        )}
+                      </motion.div>
+                      <span className={`text-xs leading-snug font-medium transition-all duration-200 ${
+                        task.completed ? 'line-through text-[var(--t3)] opacity-70' : 'text-[var(--t1)]'
                       }`}>
                         {task.text}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
